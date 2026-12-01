@@ -502,6 +502,7 @@ Each command entry supports:
 | `placeholderText` | Input placeholder text |
 | `noOutputTimeoutMs` | Delay before showing "no output" |
 | `runOnEnter` | If true, only run on Enter (not per-keystroke) |
+| `runOnEmptyInput` | If true, an empty input runs the command too (it gets `""`), e.g. Enter in an empty bar with `runOnEnter` |
 | `currentDir` | Working directory for the command |
 | `modeConfig` | Display mode configuration (see below) |
 
@@ -561,6 +562,7 @@ modeConfig:
 | `Escape` | Close tray / Clear input / Hide |
 | `Enter` | Activate selected item (list mode) |
 | `Cmd/Ctrl + Enter` | Activate when `runOnEnter: true` |
+| `Shift + Enter` | Run the `secondaryAction` (`Cmd/Ctrl + Shift + Enter` when `runOnEnter: true`) |
 | `Cmd/Ctrl + O` | Open containing folder (when `isPath: true`) |
 | `Cmd/Ctrl + J/K` | Move down/up through list items, or scroll the output in other modes |
 | `Ctrl + U/D` | Half-page scroll up/down |
@@ -579,6 +581,21 @@ When you press Enter on a selected item:
 | `command` | Run a command with the text as argument |
 
 Use `extractorRegexBody` and `extractorGroup` to extract specific parts of each line.
+
+A command can have a second action on Shift+Enter (Cmd/Ctrl+Shift+Enter with `runOnEnter`). It acts on the same extracted text. `label` sets the text the status bar shows for an action:
+
+```yaml
+activationOptions:
+    activateAction: copy
+    label: copy id
+    extractorRegexBody: "\\S+$"
+    secondaryAction:
+        activateAction: command
+        label: open
+        commandPath: /path/to/open-session.sh
+```
+
+A list item can span several lines: print a character that never appears in your output (e.g. `\x1e`) at the start of every item after the first, and set `lineSplitter: "\n\x1e"`.
 
 ---
 

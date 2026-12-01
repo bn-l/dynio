@@ -287,6 +287,56 @@ describe('Input.svelte', () => {
         });
     });
 
+    describe('runOnEmptyInput', () => {
+        it('with runOnEnter, Enter in an empty bar runs the command with ""', async () => {
+            cmdConfig.set({ 'test-cmd': createConfig({ runOnEnter: true, runOnEmptyInput: true }) });
+            const { container } = render(Input);
+
+            await fireEvent.keyDown(getInput(container), { key: 'Enter' });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(mockInvoke).toHaveBeenCalledWith('run_program', expect.objectContaining({ input: '' }));
+            expect(mockInvoke).not.toHaveBeenCalledWith('stop_running');
+        });
+
+        it('without runOnEnter, deleting the last character runs the command with ""', async () => {
+            cmdConfig.set({ 'test-cmd': createConfig({ runOnEnter: false, runOnEmptyInput: true }) });
+            const { container } = render(Input);
+            const input = getInput(container);
+
+            await fireEvent.input(input, { target: { value: 'a' } });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            await fireEvent.input(input, { target: { value: '' } });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(mockInvoke).toHaveBeenLastCalledWith('run_program', expect.objectContaining({ input: '' }));
+            expect(get(stdoutLock)).toBe(false);
+        });
+
+        it('passes whitespace through as typed', async () => {
+            cmdConfig.set({ 'test-cmd': createConfig({ runOnEnter: true, runOnEmptyInput: true }) });
+            const { container } = render(Input);
+            const input = getInput(container);
+
+            await fireEvent.input(input, { target: { value: '  ' } });
+            await fireEvent.keyDown(input, { key: 'Enter' });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(mockInvoke).toHaveBeenCalledWith('run_program', expect.objectContaining({ input: '  ' }));
+        });
+
+        it('is off by default: Enter in an empty bar stops instead of running', async () => {
+            cmdConfig.set({ 'test-cmd': createConfig({ runOnEnter: true }) });
+            const { container } = render(Input);
+
+            await fireEvent.keyDown(getInput(container), { key: 'Enter' });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(mockInvoke).not.toHaveBeenCalledWith('run_program', expect.anything());
+            expect(mockInvoke).toHaveBeenCalledWith('stop_running');
+        });
+    });
+
     describe('non-empty input state changes', () => {
         it('sets $running to true on non-empty input', async () => {
             const { container } = render(Input);

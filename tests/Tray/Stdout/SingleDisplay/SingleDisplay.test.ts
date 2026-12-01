@@ -581,6 +581,97 @@ describe('SingleDisplay.svelte', () => {
                 expect(mockOpenPath).toHaveBeenCalledWith('/path/to/file');
             });
         });
+
+        // The DEVLOG (2026-10-03) found Cmd+Enter activating twice in single mode
+        it('Cmd+Enter copies once, not twice, when runOnEnter is false', async () => {
+            stdout.set(['once']);
+
+            render(SingleDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(mockWriteText).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('secondary action (Shift+Enter)', () => {
+        const withSecondary = (runOnEnter: boolean) => createConfig({
+            runOnEnter,
+            modeConfig: {
+                mode: 'single',
+                displayOptions: { json: false },
+                activationOptions: {
+                    activateAction: 'command',
+                    commandPath: '/usr/bin/trash-original',
+                    label: 'trash original',
+                    extractorRegexBody: '^Originals:\\n([\\s\\S]+)',
+                    extractorFlags: 'm',
+                    extractorGroup: 1,
+                    secondaryAction: { activateAction: 'open', label: 'open' },
+                },
+            },
+        });
+
+        it('with runOnEnter, Cmd+Shift+Enter runs only the secondary action on the extracted text', async () => {
+            cmdConfig.set({ 'test-cmd': withSecondary(true) });
+            stdout.set(['Done', 'Originals:', '/a/one.mov', '/a/two.mov']);
+
+            render(SingleDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true, shiftKey: true });
+
+            await vi.waitFor(() => {
+                expect(mockOpenPath).toHaveBeenCalledWith('/a/one.mov\n/a/two.mov');
+            });
+            expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
+        });
+
+        it('with runOnEnter, Cmd+Enter runs only the primary action', async () => {
+            cmdConfig.set({ 'test-cmd': withSecondary(true) });
+            stdout.set(['Originals:', '/a/one.mov']);
+
+            render(SingleDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
+
+            await vi.waitFor(() => {
+                expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
+                    program: '/usr/bin/trash-original',
+                    arguments: ['/a/one.mov'],
+                    current_dir: undefined,
+                });
+            });
+            expect(mockOpenPath).not.toHaveBeenCalled();
+        });
+
+        it('without runOnEnter, Shift+Enter runs the secondary action', async () => {
+            cmdConfig.set({ 'test-cmd': withSecondary(false) });
+            stdout.set(['Originals:', '/a/one.mov']);
+
+            render(SingleDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', shiftKey: true });
+
+            await vi.waitFor(() => {
+                expect(mockOpenPath).toHaveBeenCalledWith('/a/one.mov');
+            });
+            expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
+        });
+
+        it('shows both labelled actions in the status bar', async () => {
+            cmdConfig.set({ 'test-cmd': withSecondary(true) });
+            stdout.set(['output']);
+
+            render(SingleDisplay);
+
+            await vi.waitFor(() => {
+                expect(get(statusBar).actions).toEqual([
+                    { key: `${keySymbols.cmd}+${keySymbols.enter}`, label: 'trash original' },
+                    { key: `${keySymbols.cmd}+${keySymbols.shift}+${keySymbols.enter}`, label: 'open' },
+                ]);
+            });
+        });
     });
 
     describe('Cmd/Ctrl+O reveal', () => {

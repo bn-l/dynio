@@ -95,7 +95,7 @@
 
         if (!$currentCmdConfig) return;
 
-        if (!input.trim()) {
+        if (!input.trim() && !$currentCmdConfig.runOnEmptyInput) {
             console.debug("Input is empty, not running program.");
             void invoke("stop_running");
             $stdoutLock = true;

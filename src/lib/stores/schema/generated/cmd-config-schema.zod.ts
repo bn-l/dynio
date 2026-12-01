@@ -99,6 +99,74 @@ export default z.record(
                         "Hide window after activation (copy, open, command, or reveal).",
                       )
                       .default(true),
+                    label: z
+                      .string()
+                      .describe(
+                        "Text for this action in the status bar, in place of the action's name.",
+                      )
+                      .optional(),
+                    secondaryAction: z
+                      .union([
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("copy")
+                              .describe("Copy extracted text to clipboard.")
+                              .default("copy"),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("open")
+                              .describe(
+                                "Open extracted text as a path or URL in the default application.",
+                              ),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("command")
+                              .describe(
+                                "Run a command with the extracted text as an argument.",
+                              ),
+                            commandPath: z
+                              .string()
+                              .describe("Path to the command executable."),
+                            commandArguments: z
+                              .array(z.string())
+                              .describe(
+                                "Arguments for the command. The extracted text is appended as the final argument.",
+                              )
+                              .optional(),
+                            commandCurrentDir: z
+                              .string()
+                              .describe("Working directory for the command.")
+                              .optional(),
+                          })
+                          .strict(),
+                      ])
+                      .describe("The action run with Shift+Enter.")
+                      .optional(),
                   })
                   .strict(),
                 z
@@ -138,6 +206,74 @@ export default z.record(
                         "Hide window after activation (copy, open, command, or reveal).",
                       )
                       .default(true),
+                    label: z
+                      .string()
+                      .describe(
+                        "Text for this action in the status bar, in place of the action's name.",
+                      )
+                      .optional(),
+                    secondaryAction: z
+                      .union([
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("copy")
+                              .describe("Copy extracted text to clipboard.")
+                              .default("copy"),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("open")
+                              .describe(
+                                "Open extracted text as a path or URL in the default application.",
+                              ),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("command")
+                              .describe(
+                                "Run a command with the extracted text as an argument.",
+                              ),
+                            commandPath: z
+                              .string()
+                              .describe("Path to the command executable."),
+                            commandArguments: z
+                              .array(z.string())
+                              .describe(
+                                "Arguments for the command. The extracted text is appended as the final argument.",
+                              )
+                              .optional(),
+                            commandCurrentDir: z
+                              .string()
+                              .describe("Working directory for the command.")
+                              .optional(),
+                          })
+                          .strict(),
+                      ])
+                      .describe("The action run with Shift+Enter.")
+                      .optional(),
                   })
                   .strict(),
                 z
@@ -190,6 +326,74 @@ export default z.record(
                         "Hide window after activation (copy, open, command, or reveal).",
                       )
                       .default(true),
+                    label: z
+                      .string()
+                      .describe(
+                        "Text for this action in the status bar, in place of the action's name.",
+                      )
+                      .optional(),
+                    secondaryAction: z
+                      .union([
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("copy")
+                              .describe("Copy extracted text to clipboard.")
+                              .default("copy"),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("open")
+                              .describe(
+                                "Open extracted text as a path or URL in the default application.",
+                              ),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("command")
+                              .describe(
+                                "Run a command with the extracted text as an argument.",
+                              ),
+                            commandPath: z
+                              .string()
+                              .describe("Path to the command executable."),
+                            commandArguments: z
+                              .array(z.string())
+                              .describe(
+                                "Arguments for the command. The extracted text is appended as the final argument.",
+                              )
+                              .optional(),
+                            commandCurrentDir: z
+                              .string()
+                              .describe("Working directory for the command.")
+                              .optional(),
+                          })
+                          .strict(),
+                      ])
+                      .describe("The action run with Shift+Enter.")
+                      .optional(),
                   })
                   .strict(),
               ])
@@ -291,6 +495,74 @@ export default z.record(
                         "Hide window after activation (copy, open, command, or reveal).",
                       )
                       .default(true),
+                    label: z
+                      .string()
+                      .describe(
+                        "Text for this action in the status bar, in place of the action's name.",
+                      )
+                      .optional(),
+                    secondaryAction: z
+                      .union([
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("copy")
+                              .describe("Copy extracted text to clipboard.")
+                              .default("copy"),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("open")
+                              .describe(
+                                "Open extracted text as a path or URL in the default application.",
+                              ),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("command")
+                              .describe(
+                                "Run a command with the extracted text as an argument.",
+                              ),
+                            commandPath: z
+                              .string()
+                              .describe("Path to the command executable."),
+                            commandArguments: z
+                              .array(z.string())
+                              .describe(
+                                "Arguments for the command. The extracted text is appended as the final argument.",
+                              )
+                              .optional(),
+                            commandCurrentDir: z
+                              .string()
+                              .describe("Working directory for the command.")
+                              .optional(),
+                          })
+                          .strict(),
+                      ])
+                      .describe("The action run with Shift+Enter.")
+                      .optional(),
                   })
                   .strict(),
                 z
@@ -330,6 +602,74 @@ export default z.record(
                         "Hide window after activation (copy, open, command, or reveal).",
                       )
                       .default(true),
+                    label: z
+                      .string()
+                      .describe(
+                        "Text for this action in the status bar, in place of the action's name.",
+                      )
+                      .optional(),
+                    secondaryAction: z
+                      .union([
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("copy")
+                              .describe("Copy extracted text to clipboard.")
+                              .default("copy"),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("open")
+                              .describe(
+                                "Open extracted text as a path or URL in the default application.",
+                              ),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("command")
+                              .describe(
+                                "Run a command with the extracted text as an argument.",
+                              ),
+                            commandPath: z
+                              .string()
+                              .describe("Path to the command executable."),
+                            commandArguments: z
+                              .array(z.string())
+                              .describe(
+                                "Arguments for the command. The extracted text is appended as the final argument.",
+                              )
+                              .optional(),
+                            commandCurrentDir: z
+                              .string()
+                              .describe("Working directory for the command.")
+                              .optional(),
+                          })
+                          .strict(),
+                      ])
+                      .describe("The action run with Shift+Enter.")
+                      .optional(),
                   })
                   .strict(),
                 z
@@ -382,6 +722,74 @@ export default z.record(
                         "Hide window after activation (copy, open, command, or reveal).",
                       )
                       .default(true),
+                    label: z
+                      .string()
+                      .describe(
+                        "Text for this action in the status bar, in place of the action's name.",
+                      )
+                      .optional(),
+                    secondaryAction: z
+                      .union([
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("copy")
+                              .describe("Copy extracted text to clipboard.")
+                              .default("copy"),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("open")
+                              .describe(
+                                "Open extracted text as a path or URL in the default application.",
+                              ),
+                          })
+                          .strict(),
+                        z
+                          .object({
+                            label: z
+                              .string()
+                              .describe(
+                                "Text for this action in the status bar, in place of the action's name.",
+                              )
+                              .optional(),
+                            activateAction: z
+                              .literal("command")
+                              .describe(
+                                "Run a command with the extracted text as an argument.",
+                              ),
+                            commandPath: z
+                              .string()
+                              .describe("Path to the command executable."),
+                            commandArguments: z
+                              .array(z.string())
+                              .describe(
+                                "Arguments for the command. The extracted text is appended as the final argument.",
+                              )
+                              .optional(),
+                            commandCurrentDir: z
+                              .string()
+                              .describe("Working directory for the command.")
+                              .optional(),
+                          })
+                          .strict(),
+                      ])
+                      .describe("The action run with Shift+Enter.")
+                      .optional(),
                   })
                   .strict(),
               ])
@@ -496,6 +904,12 @@ export default z.record(
         .boolean()
         .describe(
           "Whether to run only on enter. If false (the default) the command will be run on every key stroke. **Note!**: To activate a result if runOnEnter is true, press cmd/ctrl + enter  (vs just enter when runOnEnter is false).",
+        )
+        .default(false),
+      runOnEmptyInput: z
+        .boolean()
+        .describe(
+          'Run the command when the input is empty too (it gets "" as its argument), instead of stopping it and clearing the output. With runOnEnter, Enter in an empty bar runs it. Without, deleting the last character runs it.',
         )
         .default(false),
     })

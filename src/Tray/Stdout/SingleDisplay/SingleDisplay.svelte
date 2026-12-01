@@ -37,12 +37,17 @@
 
     $: {
         const actions: StatusBarAction[] = [];
-        const activateAction = activationOptions?.activateAction ?? "copy";
+        const label = activationOptions?.label ?? activationOptions?.activateAction ?? "copy";
+        const cmd = runOnEnter ? `${keySymbols.cmd}+` : "";
 
-        if (runOnEnter) {
-            actions.push({ key: `${keySymbols.cmd}+${keySymbols.enter}`, label: activateAction });
-        } else {
-            actions.push({ key: keySymbols.enter, label: activateAction });
+        actions.push({ key: `${cmd}${keySymbols.enter}`, label });
+
+        const secondary = activationOptions?.secondaryAction;
+        if (secondary) {
+            actions.push({
+                key: `${cmd}${keySymbols.shift}+${keySymbols.enter}`,
+                label: secondary.label ?? secondary.activateAction ?? "copy",
+            });
         }
 
         if (activationOptions?.isPath) {
@@ -86,8 +91,25 @@
     }}
     use:hotkeys={{
         handler() {
+            if ($currentCmdConfig?.runOnEnter) return;
+            void activate(stripAnsi($stdout.join("\n")), activationOptions, "secondary");
+        },
+        keys: ["Enter"],
+        modifiers: ["Shift"],
+        enabled: true,
+    }}
+    use:hotkeys={{
+        handler() {
+            void activate(stripAnsi($stdout.join("\n")), activationOptions, "secondary");
+        },
+        keys: ["Enter"],
+        modifiers: ["CmdOrCtrl", "Shift"],
+        enabled: true,
+    }}
+    use:hotkeys={{
+        handler() {
             if (activationOptions?.isPath) {
-                void activate(stripAnsi($stdout.join("\n")), activationOptions, true);
+                void activate(stripAnsi($stdout.join("\n")), activationOptions, "reveal");
             }
         },
         keys: ["o"],

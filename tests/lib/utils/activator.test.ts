@@ -193,14 +193,14 @@ describe('activate', () => {
         });
     });
 
-    describe('openContaining=true', () => {
+    describe('reveal (Cmd/Ctrl+O)', () => {
         it('calls trim_path to get parent directory', async () => {
             mockInvoke.mockImplementation((cmd: string) => {
                 if (cmd === 'trim_path') return Promise.resolve('/parent/dir');
                 return Promise.resolve(undefined);
             });
 
-            await activate('/parent/dir/file.txt', { activateAction: 'open' }, true);
+            await activate('/parent/dir/file.txt', { activateAction: 'open' }, 'reveal');
 
             expect(mockInvoke).toHaveBeenCalledWith('trim_path', { path: '/parent/dir/file.txt' });
             expect(mockOpenPath).toHaveBeenCalledWith('/parent/dir');
@@ -212,14 +212,14 @@ describe('activate', () => {
                 return Promise.resolve(undefined);
             });
 
-            await activate('/parent/child', { activateAction: 'copy' }, true);
+            await activate('/parent/child', { activateAction: 'copy' }, 'reveal');
 
             expect(mockOpenPath).toHaveBeenCalledWith('/parent');
             expect(mockWriteText).not.toHaveBeenCalled();
         });
     });
 
-    describe('openContaining=true with non-path text', () => {
+    describe('reveal with non-path text', () => {
         it('throws when trim_path fails (error not caught by function)', async () => {
             mockInvoke.mockImplementation((cmd: string) => {
                 if (cmd === 'trim_path') return Promise.reject(new Error('Not a valid path'));
@@ -228,7 +228,7 @@ describe('activate', () => {
 
             // trim_path is called outside try/catch, so error propagates
             await expect(
-                activate('not a path', { activateAction: 'copy' }, true)
+                activate('not a path', { activateAction: 'copy' }, 'reveal')
             ).rejects.toThrow('Not a valid path');
         });
     });
@@ -415,7 +415,7 @@ describe('activate', () => {
         });
 
         // A command that deletes its argument must never be handed the folder
-        it('opens the folder instead of running the command when openContaining is true', async () => {
+        it('opens the folder instead of running the command when revealing', async () => {
             mockInvoke.mockImplementation((cmd: string) => {
                 if (cmd === 'trim_path') return Promise.resolve('/parent');
                 return Promise.resolve(undefined);
@@ -424,9 +424,134 @@ describe('activate', () => {
             await activate('/parent/file.txt', {
                 activateAction: 'command',
                 commandPath: '/usr/bin/code',
-            }, true);
+            }, 'reveal');
 
             expect(mockOpenPath).toHaveBeenCalledWith('/parent');
+            expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
+        });
+
+        // Same reason: revealing must not run the second action's command either
+        it('opens the folder instead of running the secondary command when revealing', async () => {
+            mockInvoke.mockImplementation((cmd: string) => {
+                if (cmd === 'trim_path') return Promise.resolve('/parent');
+                return Promise.resolve(undefined);
+            });
+
+            await activate('/parent/file.txt', {
+                activateAction: 'copy',
+                secondaryAction: { activateAction: 'command', commandPath: '/usr/bin/trash' },
+            }, 'reveal');
+
+            expect(mockOpenPath).toHaveBeenCalledWith('/parent');
+            expect(mockWriteText).not.toHaveBeenCalled();
+            expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
+        });
+    });
+
+    describe('reveal with several lines of text', () => {
+        it('reveals the folder of the first line only', async () => {
+            mockInvoke.mockImplementation((cmd: string) => {
+                if (cmd === 'trim_path') return Promise.resolve('/a');
+                return Promise.resolve(undefined);
+            });
+
+            await activate('/a/one.mov\n/b/two.mov', { activateAction: 'copy', isPath: true }, 'reveal');
+
+            expect(mockInvoke).toHaveBeenCalledWith('trim_path', { path: '/a/one.mov' });
+            expect(mockOpenPath).toHaveBeenCalledWith('/a');
+        });
+
+        it('reveals the first line of the extracted text, not of the whole text', async () => {
+            mockInvoke.mockImplementation((cmd: string) => {
+                if (cmd === 'trim_path') return Promise.resolve('/x');
+                return Promise.resolve(undefined);
+            });
+
+            await activate('Converting\nOriginals:\n/x/a.mov\n/x/b.mov', {
+                activateAction: 'copy',
+                extractorRegexBody: '^Originals:\\n([\\s\\S]+)',
+                extractorFlags: 'm',
+                extractorGroup: 1,
+            }, 'reveal');
+
+            expect(mockInvoke).toHaveBeenCalledWith('trim_path', { path: '/x/a.mov' });
+        });
+    });
+
+    describe('secondary action (Shift+Enter)', () => {
+        it('runs the secondary action instead of the primary one', async () => {
+            await activate('abc', {
+                activateAction: 'copy',
+                secondaryAction: { activateAction: 'open' },
+            }, 'secondary');
+
+            expect(mockOpenPath).toHaveBeenCalledWith('abc');
+            expect(mockWriteText).not.toHaveBeenCalled();
+        });
+
+        it('runs the secondary command with its own path and arguments, after the extractor', async () => {
+            await activate('id: 1234', {
+                activateAction: 'copy',
+                extractorRegexBody: '\\d+$',
+                secondaryAction: {
+                    activateAction: 'command',
+                    commandPath: '/usr/bin/open-session',
+                    commandArguments: ['open'],
+                    commandCurrentDir: '/tmp',
+                },
+            }, 'secondary');
+
+            expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
+                program: '/usr/bin/open-session',
+                arguments: ['open', '1234'],
+                current_dir: '/tmp',
+            });
+            expect(mockWriteText).not.toHaveBeenCalled();
+        });
+
+        it('copies when the secondary action has no activateAction', async () => {
+            await activate('text', {
+                activateAction: 'open',
+                secondaryAction: { label: 'copy it' },
+            }, 'secondary');
+
+            expect(mockWriteText).toHaveBeenCalledWith('text');
+            expect(mockOpenPath).not.toHaveBeenCalled();
+        });
+
+        it('does nothing when there is no secondary action', async () => {
+            await activate('text', { activateAction: 'copy' }, 'secondary');
+
+            expect(mockWriteText).not.toHaveBeenCalled();
+            expect(mockOpenPath).not.toHaveBeenCalled();
+            expect(mockInvoke).not.toHaveBeenCalled();
+            expect(get(errors)).toEqual([]);
+        });
+
+        it('hides the window after the secondary action unless hideOnActivation is false', async () => {
+            await activate('a', { secondaryAction: { activateAction: 'copy' } }, 'secondary');
+            expect(mockInvoke).toHaveBeenCalledWith('hide_main');
+
+            mockInvoke.mockClear();
+            await activate('a', { hideOnActivation: false, secondaryAction: { activateAction: 'copy' } }, 'secondary');
+            expect(mockInvoke).not.toHaveBeenCalledWith('hide_main');
+        });
+
+        it('names the secondary action in its error message', async () => {
+            mockOpenPath.mockRejectedValue(new Error('No app'));
+
+            await activate('x', { activateAction: 'copy', secondaryAction: { activateAction: 'open' } }, 'secondary');
+
+            expect(get(errors)[0].message).toContain("Could not perform activateAction 'open'");
+        });
+
+        it('the primary action ignores the secondary one', async () => {
+            await activate('text', {
+                activateAction: 'copy',
+                secondaryAction: { activateAction: 'command', commandPath: '/bin/rm' },
+            });
+
+            expect(mockWriteText).toHaveBeenCalledWith('text');
             expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
         });
     });

@@ -85,6 +85,22 @@ describe('processListOutput', () => {
             expect(result).toHaveLength(1);
             expect(result[0].display).toBe('abc');
         });
+
+        // Items of several lines: each item after the first starts its first line with \x1e
+        it('keeps the lines of each item with a "\\n\\x1e" splitter, and no stray newlines', () => {
+            const result = processListOutput(
+                ['one a', 'one b', '\x1etwo a', 'two b', '\x1ethree'],
+                { lineSplitter: '\n\x1e' },
+            );
+
+            expect(result.map((item) => item.raw)).toEqual(['one a\none b', 'two a\ntwo b', 'three']);
+        });
+
+        it('applies maxLineLength to the whole multi-line item', () => {
+            const result = processListOutput(['abc', 'def', '\x1eg'], { lineSplitter: '\n\x1e', maxLineLength: 5 });
+
+            expect(result[0].raw).toBe('abc\nd');
+        });
     });
 
     describe('lineSplitterRegex with flags', () => {

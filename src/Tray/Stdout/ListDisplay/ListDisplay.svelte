@@ -17,7 +17,7 @@
                     }}
                     on:contextmenu={(event) => {
                         selectedIndex = index;
-                        onActivation?.(item.raw, true);
+                        onActivation?.(item.raw, "reveal");
                         event.preventDefault();
                     }}
                 >
@@ -26,7 +26,8 @@
                         <!-- The kind is on the tile too so themes can colour it (main.css) -->
                         <span class="row-icon" data-kind={kind}><FileIcon {kind} /></span>
                     {/if}
-                    <span class="row-text flex-1 min-w-0 break-all">
+                    <!-- pre-line: an item split by a custom lineSplitter can span several lines -->
+                    <span class="row-text flex-1 min-w-0 break-all whitespace-pre-line">
                         {#if parseAnsiColors}
                             {@html item.display}
                         {:else}
@@ -50,7 +51,7 @@
     import { stdout, statusBar, keySymbols, clearStatusBarIfShowing } from "$lib/stores/globals.ts";
     import type { StatusBarAction, StatusBarState } from "$lib/stores/globals.ts";
     import type { ActivationOptions } from "$lib/stores/schema/cmd-config-schema.ts";
-    import { activate } from "$lib/utils/activator.ts";
+    import { activate, type Activation } from "$lib/utils/activator.ts";
     import { fileKind } from "$lib/utils/fileKind.ts";
     import { processListOutput, type ProcessedItem } from "./processListOutput.ts";
     import DisplayWrapper from "$lib/utils/DisplayWrapper.svelte";
@@ -63,14 +64,22 @@
     $: runOnEnter = $currentCmdConfig?.runOnEnter;
     // Shared by the status bar and the selected row's hint so they can't disagree
     $: activateKey = runOnEnter ? `${keySymbols.cmd}+${keySymbols.enter}` : keySymbols.enter;
+    $: secondaryKey = runOnEnter
+        ? `${keySymbols.cmd}+${keySymbols.shift}+${keySymbols.enter}`
+        : `${keySymbols.shift}+${keySymbols.enter}`;
 
     // What this list last put in the status bar, so it only clears that when it goes away
     let shownStatus: StatusBarState | undefined;
 
     $: {
         const actions: StatusBarAction[] = [
-            { key: activateKey, label: activationOptions?.activateAction ?? "copy" },
+            { key: activateKey, label: activationOptions?.label ?? activationOptions?.activateAction ?? "copy" },
         ];
+
+        const secondary = activationOptions?.secondaryAction;
+        if (secondary) {
+            actions.push({ key: secondaryKey, label: secondary.label ?? secondary.activateAction ?? "copy" });
+        }
 
         if (activationOptions?.isPath) {
             actions.push({ key: `${keySymbols.cmd}+O`, label: "reveal" });
@@ -95,9 +104,9 @@
     //     selectedIndex = 0;
     // });
 
-    function onActivation(text: string, openContaining: boolean = false) {
+    function onActivation(text: string, which: Activation = "primary") {
         console.debug(`calling activator with: "${text.replace(/<.*?>/gm, '')}"`);
-        void activate(text, activationOptions, openContaining);
+        void activate(text, activationOptions, which);
     }
 
     // Icons go by the same text Enter and Cmd+O act on: with an extractor regex that's its match,
@@ -229,10 +238,27 @@
         enabled: true,
     }}
     use:hotkeys={{
+        handler() {
+            if($currentCmdConfig?.runOnEnter) return;
+            onActivation(items[selectedIndex].raw, "secondary");
+        },
+        keys: ["Enter"],
+        modifiers: ["Shift"],
+        enabled: true,
+    }}
+    use:hotkeys={{
+        handler() {
+            onActivation(items[selectedIndex].raw, "secondary");
+        },
+        keys: ["Enter"],
+        modifiers: ["CmdOrCtrl", "Shift"],
+        enabled: true,
+    }}
+    use:hotkeys={{
         handler: () => {
             console.debug("opening containing");
             if(activationOptions?.isPath) {
-                onActivation(items[selectedIndex].raw, true);
+                onActivation(items[selectedIndex].raw, "reveal");
             }
         },
         keys: ["o"],

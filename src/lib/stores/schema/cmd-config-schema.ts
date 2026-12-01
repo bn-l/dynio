@@ -152,44 +152,84 @@ interface BaseActivationOptions {
      * @default true
      */
     hideOnActivation?: boolean;
+    /**
+     * Text for this action in the status bar, in place of the action's name.
+     * @example "copy id"
+     */
+    label?: string;
+    /**
+     * A second action, run with Shift+Enter (Cmd/Ctrl+Shift+Enter if runOnEnter is true) on the
+     * same extracted text as Enter.
+     */
+    secondaryAction?: SecondaryAction;
 }
+
+/**
+ * Text that labels an action in the status bar.
+ */
+interface ActionLabel {
+    /**
+     * Text for this action in the status bar, in place of the action's name.
+     * @example "open"
+     */
+    label?: string;
+}
+
+interface CopyAction {
+    /**
+     * Copy extracted text to clipboard.
+     * @default "copy"
+     */
+    activateAction?: "copy";
+}
+
+interface OpenAction {
+    /**
+     * Open extracted text as a path or URL in the default application.
+     */
+    activateAction: "open";
+}
+
+interface CommandAction {
+    /**
+     * Run a command with the extracted text as an argument.
+     */
+    activateAction: "command";
+    /**
+     * Path to the command executable.
+     */
+    commandPath: string;
+    /**
+     * Arguments for the command. The extracted text is appended as the final argument.
+     * @example ["--file"]
+     */
+    commandArguments?: string[];
+    /**
+     * Working directory for the command.
+     */
+    commandCurrentDir?: string;
+}
+
+/**
+ * What an action does with the extracted text: copy it, open it, or run a command with it.
+ */
+export type ActivationAction = CopyAction | OpenAction | CommandAction;
+
+/**
+ * The action run with Shift+Enter.
+ */
+export type SecondaryAction =
+    | (CopyAction & ActionLabel)
+    | (OpenAction & ActionLabel)
+    | (CommandAction & ActionLabel);
 
 /**
  * Discriminated union for activation options based on activateAction.
  */
 export type ActivationOptions =
-    | (BaseActivationOptions & {
-        /**
-         * Copy extracted text to clipboard.
-         * @default "copy"
-         */
-        activateAction?: "copy";
-    })
-    | (BaseActivationOptions & {
-        /**
-         * Open extracted text as a path or URL in the default application.
-         */
-        activateAction: "open";
-    })
-    | (BaseActivationOptions & {
-        /**
-         * Run a command with the extracted text as an argument.
-         */
-        activateAction: "command";
-        /**
-         * Path to the command executable.
-         */
-        commandPath: string;
-        /**
-         * Arguments for the command. The extracted text is appended as the final argument.
-         * @example ["--file"]
-         */
-        commandArguments?: string[];
-        /**
-         * Working directory for the command.
-         */
-        commandCurrentDir?: string;
-    });
+    | (BaseActivationOptions & CopyAction)
+    | (BaseActivationOptions & OpenAction)
+    | (BaseActivationOptions & CommandAction);
 
 export type ModeConfig =
     {
@@ -271,6 +311,13 @@ export type CmdConfigItem = {
      * @default false
      */
     runOnEnter?: boolean;
+    /**
+     * Run the command when the input is empty too (it gets "" as its argument), instead of
+     * stopping it and clearing the output. With runOnEnter, Enter in an empty bar runs it.
+     * Without, deleting the last character runs it.
+     * @default false
+     */
+    runOnEmptyInput?: boolean;
 };
 
 /**

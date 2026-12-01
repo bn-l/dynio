@@ -630,6 +630,160 @@ describe('ListDisplay.svelte', () => {
                 expect(mockWriteText).toHaveBeenCalledWith('force-activate');
             });
         });
+
+        // The plain Enter handler used to fire on Cmd+Enter as well
+        it('Cmd+Enter activates once, not twice, when runOnEnter is false', async () => {
+            cmdConfig.set({ 'test-cmd': createConfig({ runOnEnter: false }) });
+            stdout.set(['once']);
+
+            render(ListDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', metaKey: true });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(mockWriteText).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('secondary action (Shift+Enter)', () => {
+        const withSecondary = (runOnEnter: boolean) => createConfig({
+            runOnEnter,
+            modeConfig: {
+                mode: 'list',
+                displayOptions: {},
+                activationOptions: {
+                    activateAction: 'copy',
+                    label: 'copy id',
+                    extractorRegexBody: '\\S+$',
+                    secondaryAction: {
+                        activateAction: 'command',
+                        commandPath: '/usr/local/bin/open-session',
+                        label: 'open',
+                    },
+                },
+            },
+        });
+
+        it('Shift+Enter runs only the secondary action on the selected item', async () => {
+            cmdConfig.set({ 'test-cmd': withSecondary(false) });
+            stdout.set(['first abc', 'second def']);
+
+            render(ListDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+            await fireEvent.keyDown(document.body, { key: 'Enter', shiftKey: true });
+
+            await vi.waitFor(() => {
+                expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
+                    program: '/usr/local/bin/open-session',
+                    arguments: ['def'],
+                    current_dir: undefined,
+                });
+            });
+            expect(mockWriteText).not.toHaveBeenCalled();
+        });
+
+        it('Enter runs only the primary action', async () => {
+            cmdConfig.set({ 'test-cmd': withSecondary(false) });
+            stdout.set(['first abc']);
+
+            render(ListDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter' });
+
+            await vi.waitFor(() => {
+                expect(mockWriteText).toHaveBeenCalledWith('abc');
+            });
+            expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
+        });
+
+        it('with runOnEnter, Shift+Enter does nothing and Cmd+Shift+Enter runs the secondary action', async () => {
+            cmdConfig.set({ 'test-cmd': withSecondary(true) });
+            stdout.set(['first abc']);
+
+            render(ListDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', shiftKey: true });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', shiftKey: true, metaKey: true });
+
+            await vi.waitFor(() => {
+                expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', expect.objectContaining({ arguments: ['abc'] }));
+            });
+            expect(mockWriteText).not.toHaveBeenCalled();
+        });
+
+        it('Shift+Enter does nothing when there is no secondary action', async () => {
+            stdout.set(['item']);
+
+            render(ListDisplay);
+
+            await fireEvent.keyDown(document.body, { key: 'Enter', shiftKey: true });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            expect(mockWriteText).not.toHaveBeenCalled();
+            expect(mockInvoke).not.toHaveBeenCalledWith('hide_main');
+        });
+
+        it.each([
+            [false, `${keySymbols.shift}+${keySymbols.enter}`],
+            [true, `${keySymbols.cmd}+${keySymbols.shift}+${keySymbols.enter}`],
+        ])('shows both actions with their labels in the status bar (runOnEnter: %s)', async (runOnEnter, secondaryKey) => {
+            cmdConfig.set({ 'test-cmd': withSecondary(runOnEnter) });
+            stdout.set(['item 1']);
+
+            render(ListDisplay);
+
+            await vi.waitFor(() => {
+                const { actions } = get(statusBar);
+                expect(actions[0].label).toBe('copy id');
+                expect(actions[1]).toEqual({ key: secondaryKey, label: 'open' });
+            });
+        });
+
+        it('labels an unlabelled secondary action with its action name', async () => {
+            cmdConfig.set({
+                'test-cmd': createConfig({
+                    modeConfig: {
+                        mode: 'list',
+                        displayOptions: {},
+                        activationOptions: { activateAction: 'copy', secondaryAction: { activateAction: 'open' } },
+                    },
+                }),
+            });
+            stdout.set(['item']);
+
+            render(ListDisplay);
+
+            await vi.waitFor(() => {
+                expect(get(statusBar).actions.map((a) => a.label)).toEqual(['copy', 'open']);
+            });
+        });
+    });
+
+    describe('items that span several lines', () => {
+        it('keeps the newlines inside an item split by a custom lineSplitter', () => {
+            cmdConfig.set({
+                'test-cmd': createConfig({
+                    modeConfig: {
+                        mode: 'list',
+                        displayOptions: { lineSplitter: '\n\x1e', parseAnsiColors: false },
+                        activationOptions: { activateAction: 'copy' },
+                    },
+                }),
+            });
+            stdout.set(['name one', 'preview one', '\x1ename two', 'preview two']);
+
+            const { container } = render(ListDisplay);
+
+            const rows = container.querySelectorAll('.row-text');
+            expect(rows).toHaveLength(2);
+            expect(rows[0].textContent).toBe('name one\npreview one');
+            expect(rows[1].textContent).toBe('name two\npreview two');
+            expect(rows[0].classList.contains('whitespace-pre-line')).toBe(true);
+        });
     });
 
     describe('Cmd/Ctrl+O reveal', () => {
