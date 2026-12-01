@@ -589,5 +589,86 @@ describe('hotkeys action', () => {
             node.dispatchEvent(createCodeEvent('KeyA', 'b'));
             expect(handler).not.toHaveBeenCalled();
         });
+
+        // Shift is only ignored for a typed character matched by key; a code is a physical key
+        it('does not fire a code binding with Shift added', () => {
+            hotkeys(node, { codes: ['KeyJ'], modifiers: ['CmdOrCtrl'], handler });
+
+            node.dispatchEvent(createCodeEvent('KeyJ', 'J', { metaKey: true, shiftKey: true }));
+            expect(handler).not.toHaveBeenCalled();
+        });
+    });
+
+    // A plain Enter binding used to fire on Cmd+Enter too, so Cmd+Enter activated twice, and
+    // Shift+Enter would have run the first action as well as the second
+    describe('modifiers the binding does not list must be up', () => {
+        it('a plain Enter binding does not fire with any modifier held', () => {
+            hotkeys(node, { keys: ['Enter'], handler });
+
+            node.dispatchEvent(createKeyboardEvent('Enter', { metaKey: true }));
+            node.dispatchEvent(createKeyboardEvent('Enter', { ctrlKey: true }));
+            node.dispatchEvent(createKeyboardEvent('Enter', { shiftKey: true }));
+            node.dispatchEvent(createKeyboardEvent('Enter', { altKey: true }));
+            expect(handler).not.toHaveBeenCalled();
+
+            node.dispatchEvent(createKeyboardEvent('Enter'));
+            expect(handler).toHaveBeenCalledTimes(1);
+        });
+
+        it('a CmdOrCtrl+Enter binding does not fire on Cmd+Shift+Enter or Ctrl+Alt+Enter', () => {
+            hotkeys(node, { keys: ['Enter'], modifiers: ['CmdOrCtrl'], handler });
+
+            node.dispatchEvent(createKeyboardEvent('Enter', { metaKey: true, shiftKey: true }));
+            node.dispatchEvent(createKeyboardEvent('Enter', { ctrlKey: true, altKey: true }));
+            expect(handler).not.toHaveBeenCalled();
+        });
+
+        it('a Shift+Enter binding does not fire on Cmd+Shift+Enter', () => {
+            hotkeys(node, { keys: ['Enter'], modifiers: ['Shift'], handler });
+
+            node.dispatchEvent(createKeyboardEvent('Enter', { metaKey: true, shiftKey: true }));
+            node.dispatchEvent(createKeyboardEvent('Enter', { ctrlKey: true, shiftKey: true }));
+            expect(handler).not.toHaveBeenCalled();
+
+            node.dispatchEvent(createKeyboardEvent('Enter', { shiftKey: true }));
+            expect(handler).toHaveBeenCalledTimes(1);
+        });
+
+        it('a CmdOrCtrl+Shift+Enter binding fires with either Cmd or Ctrl, but not with Alt as well', () => {
+            hotkeys(node, { keys: ['Enter'], modifiers: ['CmdOrCtrl', 'Shift'], handler });
+
+            node.dispatchEvent(createKeyboardEvent('Enter', { metaKey: true, shiftKey: true }));
+            node.dispatchEvent(createKeyboardEvent('Enter', { ctrlKey: true, shiftKey: true }));
+            expect(handler).toHaveBeenCalledTimes(2);
+
+            node.dispatchEvent(createKeyboardEvent('Enter', { metaKey: true, shiftKey: true, altKey: true }));
+            expect(handler).toHaveBeenCalledTimes(2);
+        });
+
+        it('a typed character binding still ignores Shift but not Cmd, Ctrl or Alt', () => {
+            hotkeys(node, { keys: ['a'], handler });
+
+            node.dispatchEvent(createKeyboardEvent('A', { shiftKey: true }));
+            expect(handler).toHaveBeenCalledTimes(1);
+
+            node.dispatchEvent(createKeyboardEvent('a', { metaKey: true }));
+            node.dispatchEvent(createKeyboardEvent('a', { ctrlKey: true }));
+            node.dispatchEvent(createKeyboardEvent('a', { altKey: true }));
+            expect(handler).toHaveBeenCalledTimes(1);
+        });
+
+        it('a Cmd+digit binding does not fire on Cmd+Alt+digit', () => {
+            hotkeys(node, { keys: ['1'], modifiers: ['Meta'], handler });
+
+            node.dispatchEvent(createKeyboardEvent('1', { metaKey: true, altKey: true }));
+            expect(handler).not.toHaveBeenCalled();
+        });
+
+        it('a plain ArrowDown binding does not fire on Shift+ArrowDown', () => {
+            hotkeys(node, { keys: ['ArrowDown'], handler });
+
+            node.dispatchEvent(createKeyboardEvent('ArrowDown', { shiftKey: true }));
+            expect(handler).not.toHaveBeenCalled();
+        });
     });
 });

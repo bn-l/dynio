@@ -48,6 +48,15 @@ export function hotkeys(
             }
         }
 
+        // Modifiers the binding doesn't list must be up, so a plain Enter binding doesn't also fire
+        // on Cmd+Enter or Shift+Enter. Shift is allowed for a typed character ("a" or "A"), where it
+        // only changes which character it is.
+        const listed = new Set(modifiers.flatMap(mod => mod === "CmdOrCtrl" ? ["Control", "Meta"] : [mod]));
+        if (keyMatches && event.key.length === 1) listed.add("Shift");
+        for (const mod of ["Control", "Shift", "Alt", "Meta"]) {
+            if (!listed.has(mod) && event.getModifierState(mod)) return;
+        }
+
         handler(event);
     }
 

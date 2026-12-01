@@ -1,5 +1,17 @@
 # Devlog
 
+## 2026-12-01: Hotkeys fired with extra modifiers held
+
+**Symptom**: Cmd+Enter ran the activate action twice in list and single mode (noted under 2026-10-03, "Related, not fixed"). For a `command` action that ran the command twice. It also blocked adding Shift+Enter for a second action, which would have run the first action as well.
+
+**Root cause**: `hotkeys` checked that the modifiers a binding lists are down, but not that the others are up. A plain Enter binding matched Cmd+Enter, Shift+Enter and any other Enter.
+
+**Fix**: a modifier the binding doesn't list must be up. `CmdOrCtrl` allows Control and Meta. Shift is still ignored for a typed character matched by key ("a" or "A"), because there Shift only changes which character it is.
+
+**Behaviour change**: Shift+Arrow and Alt+Escape no longer act like Arrow and Escape. No binding relied on that.
+
+**Tests** (not run yet): `hotkeys.test.ts` "modifiers the binding does not list must be up". ListDisplay and SingleDisplay "Cmd+Enter activates/copies once, not twice".
+
 ## 2026-10-16: Tables in LLM replies shown as plain text
 
 **Symptom**: a GPT reply's table showed as lines of pipes instead of a table.
