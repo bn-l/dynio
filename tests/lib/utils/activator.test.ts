@@ -173,6 +173,50 @@ describe('activate', () => {
         });
     });
 
+    // When the extractor finds nothing, nothing is run: the action was meant for the extracted
+    // text, and a command (say, one that deletes its argument) mustn't get the whole line
+    describe('nothing extracted', () => {
+        it('runs no command when the regex doesn\'t match', async () => {
+            await activate('no numbers here', {
+                activateAction: 'command',
+                commandPath: '/usr/bin/trash-it',
+                extractorRegexBody: '\\d+',
+            });
+
+            expect(mockInvoke).not.toHaveBeenCalledWith('spawn_detached', expect.anything());
+            expect(get(errors)[0].message).toContain("didn't match");
+        });
+
+        it('copies nothing when the regex doesn\'t match', async () => {
+            await activate('no numbers here', {
+                activateAction: 'copy',
+                extractorRegexBody: '\\d+',
+            });
+
+            expect(mockWriteText).not.toHaveBeenCalled();
+        });
+
+        it('opens nothing when the group is empty', async () => {
+            await activate('test123', {
+                activateAction: 'open',
+                extractorRegexBody: '(\\d+)',
+                extractorGroup: 5,
+            });
+
+            expect(mockOpenPath).not.toHaveBeenCalled();
+            expect(get(errors)[0].message).toContain('failed to extract');
+        });
+
+        it('leaves the window up so the error can be seen', async () => {
+            await activate('no numbers here', {
+                activateAction: 'copy',
+                extractorRegexBody: '\\d+',
+            });
+
+            expect(mockInvoke).not.toHaveBeenCalledWith('hide_main');
+        });
+    });
+
     describe('invalid/malformed extractorRegexBody', () => {
         it('throws on invalid regex syntax', async () => {
             await expect(

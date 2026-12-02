@@ -1,5 +1,24 @@
 # Devlog
 
+## 2026-12-03: Activation acted on the wrong text
+
+**Symptoms** (found in review):
+- **A long line in a list was activated cut short.** With `maxLineLength` (160 in the `find` command), Enter, Cmd+O and a `command` action got the path cut at 160 characters.
+- **An extractor that matched nothing still ran the action.** It reported the error, then ran the action on the whole line. A command meant for the extracted part, like one that deletes its argument, got the whole line instead.
+
+**Root causes**:
+- `processListOutput` cut the line before building both `display` and `raw`, and `raw` is what activation uses.
+- `activate()` reported a failed match and carried on. A missing group was reported as "failed to extract any text in undefined", and the action then ran with `undefined`.
+
+**Fix**:
+- Only `display` is cut. It's cut before ANSI colours become HTML, so no tag is cut in half.
+- `activate()` returns after reporting a failed match or an empty group. The window stays up so the error can be seen, and the message names the line.
+
+**Tests**:
+- `processListOutput.test.ts`: a 300-character path keeps its whole `raw`. Two tests asserted the bug (that `raw` was cut too) and now expect the whole line.
+- `ListDisplay.test.ts`: Enter copies the whole of a line shown shortened.
+- `activator.test.ts`, "nothing extracted": no command, copy or open happens, and the window isn't hidden. The old tests only checked the error message.
+
 ## 2026-12-03: Output lost or changed on its way in
 
 **Symptoms**:

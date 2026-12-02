@@ -34,20 +34,21 @@ export async function activate(
 
     const { extractorRegexBody, extractorFlags, extractorGroup } = options;
 
+    // When the extractor finds nothing, nothing is run: the action is meant for the extracted
+    // text, and a command (one that deletes its argument, say) mustn't get the whole line
     if (extractorRegexBody) {
         const extractorRegex = new RegExp(extractorRegexBody, extractorFlags)
         const match = text.match(extractorRegex);
-
-        if (match) {
-            const extracted = extractorGroup ? match[extractorGroup] : match[0];
-            if(!extracted) {
-                errors.addError(`Extractor regex ${extractorRegex} failed to extract any text in ${extracted}`, "js");
-            }
-            text = extracted;
-        }
-        else {
+        if (!match) {
             errors.addError(`Regex ${extractorRegex} didn't match anything in ${text}`, "js");
+            return;
         }
+        const extracted = extractorGroup ? match[extractorGroup] : match[0];
+        if (!extracted) {
+            errors.addError(`Extractor regex ${extractorRegex} failed to extract any text in ${text}`, "js");
+            return;
+        }
+        text = extracted;
     }
 
     // A text with several paths, one per line, reveals the first one's folder
