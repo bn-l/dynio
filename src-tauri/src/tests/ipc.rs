@@ -5,7 +5,7 @@ use tauri::Manager;
 fn create_test_app() -> tauri::App<tauri::test::MockRuntime> {
     let app = tauri::test::mock_app();
     app.manage(KillChannel::default());
-    app.manage(Mutex::new(TrayState::default()));
+    app.manage(std::sync::Mutex::new(TrayState::default()));
     app
 }
 

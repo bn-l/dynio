@@ -11,7 +11,6 @@ use tauri::{
     WebviewWindow, WindowEvent,
 };
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
-use tokio::sync::Mutex;
 use tokio::time::Duration;
 #[cfg(target_os = "windows")]
 use winapi::um::winbase::CREATE_NO_WINDOW;
@@ -490,6 +489,14 @@ async fn run(
     }
 }
 
+/// The window's size with the tray closed (just the bar) and open, and which it should be.
+///
+/// Its lock is only held briefly and never while calling a window method. From any thread but
+/// the main one, a window method waits for the main thread, and showing the window on the main
+/// thread takes this lock: holding it across a window call could freeze both. The global shortcut
+/// handler runs on its own thread on Linux, so it's this rule, not which thread runs what, that
+/// prevents that.
+#[derive(Clone, Copy)]
 struct TrayState {
     width: f64,
     tray_closed_height: f64,
@@ -507,6 +514,25 @@ impl Default for TrayState {
             max_window_width: f64::INFINITY,
         }
     }
+}
+
+impl TrayState {
+    /// The height the window should be now
+    fn height(&self) -> f64 {
+        if self.currently_open {
+            self.tray_open_height
+        } else {
+            self.tray_closed_height
+        }
+    }
+}
+
+/// A copy of the tray state, taken with the lock held only for the copy
+fn tray_state<R: Runtime>(app_handle: &AppHandle<R>) -> TrayState {
+    *app_handle
+        .state::<std::sync::Mutex<TrayState>>()
+        .lock()
+        .expect("tray state lock poisoned")
 }
 
 fn clamp_i32(value: i32, min: i32, max: i32) -> i32 {
@@ -673,86 +699,50 @@ fn reshow_in_center_setting() -> bool {
         .unwrap_or(false)
 }
 
-#[tauri::command]
-async fn open_tray<R: Runtime>(app_handle: AppHandle<R>) {
+/// Records that the tray is open or closed and, if the window is showing, resizes it. A hidden
+/// window is resized when it's shown (`sync_tray_size`).
+fn set_tray_open<R: Runtime>(app_handle: &AppHandle<R>, open: bool) {
     let window = app_handle
         .get_webview_window("main")
         .expect("Could not get main window");
-    let state = app_handle.state::<Mutex<TrayState>>();
-    let mut guard = state.lock().await;
-
-    let is_visible = window.is_visible().unwrap_or(false);
-    let current_pos = window
-        .outer_position()
-        .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-
-    log::info!(
-        "open_tray called: visible={}, currently_open={}, pos=({}, {}), target_height={}",
-        is_visible,
-        guard.currently_open,
-        current_pos.x,
-        current_pos.y,
-        guard.tray_open_height
-    );
-
-    if !guard.currently_open {
-        if is_visible {
-            let _ = window.set_size(Size::Physical(PhysicalSize {
-                width: guard.width as u32,
-                height: guard.tray_open_height as u32,
-            }));
-            let _ = window.set_position(current_pos);
-
-            let after_pos = window
-                .outer_position()
-                .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-            log::info!("open_tray after: pos=({}, {})", after_pos.x, after_pos.y);
-        } else {
-            log::info!("open_tray: window hidden, deferring resize");
+    let tray = {
+        let tray_lock = app_handle.state::<std::sync::Mutex<TrayState>>();
+        let mut state = tray_lock.lock().expect("tray state lock poisoned");
+        if state.currently_open == open {
+            return;
         }
-        guard.currently_open = true;
+        state.currently_open = open;
+        *state
+    };
+    // The lock is released before touching the window (see `TrayState`)
+    if !window.is_visible().unwrap_or(false) {
+        log::info!("tray open={open}: window hidden, deferring resize");
+        return;
     }
+    let position = window.outer_position().unwrap_or_default();
+    let _ = window.set_size(Size::Physical(PhysicalSize {
+        width: tray.width as u32,
+        height: tray.height() as u32,
+    }));
+    let _ = window.set_position(position);
+    log::info!(
+        "tray open={open}: resized to {}x{} at ({}, {})",
+        tray.width as u32,
+        tray.height() as u32,
+        position.x,
+        position.y
+    );
+}
+
+/// Non-async, so Tauri runs the tray commands on the main thread in the order they arrive
+#[tauri::command]
+fn open_tray<R: Runtime>(app_handle: AppHandle<R>) {
+    set_tray_open(&app_handle, true);
 }
 
 #[tauri::command]
-async fn close_tray<R: Runtime>(app_handle: AppHandle<R>) {
-    let window = app_handle
-        .get_webview_window("main")
-        .expect("Could not get main window");
-    let state = app_handle.state::<Mutex<TrayState>>();
-    let mut guard = state.lock().await;
-
-    let is_visible = window.is_visible().unwrap_or(false);
-    let current_pos = window
-        .outer_position()
-        .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-
-    log::info!(
-        "close_tray called: visible={}, currently_open={}, pos=({}, {}), target_height={}",
-        is_visible,
-        guard.currently_open,
-        current_pos.x,
-        current_pos.y,
-        guard.tray_closed_height
-    );
-
-    if guard.currently_open {
-        if is_visible {
-            let _ = window.set_size(Size::Physical(PhysicalSize {
-                width: guard.width as u32,
-                height: guard.tray_closed_height as u32,
-            }));
-            let _ = window.set_position(current_pos);
-
-            let after_pos = window
-                .outer_position()
-                .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-            log::info!("close_tray after: pos=({}, {})", after_pos.x, after_pos.y);
-        } else {
-            log::info!("close_tray: window hidden, deferring resize");
-        }
-        guard.currently_open = false;
-    }
+fn close_tray<R: Runtime>(app_handle: AppHandle<R>) {
+    set_tray_open(&app_handle, false);
 }
 
 /// Ensures the window size matches the current tray state. Called before showing the window
@@ -761,36 +751,23 @@ fn sync_tray_size<R: Runtime>(app_handle: &AppHandle<R>) {
     let Some(window) = app_handle.get_webview_window("main") else {
         return;
     };
+    let tray = tray_state(app_handle);
+    let current_size = window.outer_size().unwrap_or_default();
 
-    let guard = app_handle.state::<Mutex<TrayState>>();
-    let state = tauri::async_runtime::block_on(guard.lock());
-
-    let expected_height = if state.currently_open {
-        state.tray_open_height
-    } else {
-        state.tray_closed_height
-    };
-    let current_size = window.outer_size().unwrap_or(PhysicalSize {
-        width: 0,
-        height: 0,
-    });
-
-    if (current_size.height as f64 - expected_height).abs() > 1.0 {
-        let current_pos = window
-            .outer_position()
-            .unwrap_or(PhysicalPosition { x: 0, y: 0 });
+    if (f64::from(current_size.height) - tray.height()).abs() > 1.0 {
+        let current_pos = window.outer_position().unwrap_or_default();
         log::info!(
             "sync_tray_size: resizing from {}x{} to {}x{} at ({}, {})",
             current_size.width,
             current_size.height,
-            state.width as u32,
-            expected_height as u32,
+            tray.width as u32,
+            tray.height() as u32,
             current_pos.x,
             current_pos.y
         );
         let _ = window.set_size(Size::Physical(PhysicalSize {
-            width: state.width as u32,
-            height: expected_height as u32,
+            width: tray.width as u32,
+            height: tray.height() as u32,
         }));
         let _ = window.set_position(current_pos);
     }
@@ -818,31 +795,21 @@ fn reposition_to_cursor_monitor<R: Runtime>(app_handle: &AppHandle<R>) {
 
     let bounds = monitor_bounds(&monitor);
 
-    // Read max_window_width from state before computing dimensions
-    let guard = app_handle.state::<Mutex<TrayState>>();
-    let mut state = tauri::async_runtime::block_on(guard.lock());
-
-    // Calculate window dimensions for this monitor
-    let dimensions = window_dimensions_from_monitor(bounds.width, state.max_window_width);
-    let phys_tray_height = dimensions.height * TRAY_TO_BAR_RATIO;
-
-    // Update TrayState with new dimensions for this monitor
-    let is_open = state.currently_open;
-    let max_w = state.max_window_width;
-    *state = TrayState {
-        width: dimensions.width,
-        tray_closed_height: dimensions.height,
-        tray_open_height: phys_tray_height + dimensions.height,
-        currently_open: is_open,
-        max_window_width: max_w,
+    // Size the window for this monitor. The lock is released before touching the window.
+    let tray = {
+        let tray_lock = app_handle.state::<std::sync::Mutex<TrayState>>();
+        let mut state = tray_lock.lock().expect("tray state lock poisoned");
+        let dimensions = window_dimensions_from_monitor(bounds.width, state.max_window_width);
+        state.width = dimensions.width;
+        state.tray_closed_height = dimensions.height;
+        state.tray_open_height = dimensions.height * TRAY_TO_BAR_RATIO + dimensions.height;
+        *state
     };
-
-    // Set size based on current tray state
-    let height = if is_open {
-        state.tray_open_height
-    } else {
-        state.tray_closed_height
+    let dimensions = WindowDimensions {
+        width: tray.width,
+        height: tray.tray_closed_height,
     };
+    let height = tray.height();
     let window_size = WindowDimensions {
         width: dimensions.width,
         height,
@@ -1426,7 +1393,7 @@ fn main() {
     builder
         .manage(KillChannel::default())
         .manage(DetachedSlots::default())
-        .manage(Mutex::new(TrayState::default()))
+        .manage(std::sync::Mutex::new(TrayState::default()))
         .manage(std::sync::Mutex::new(WindowDragState::default()))
         .manage(std::sync::Mutex::new(WindowPlacementStore::default()))
         .invoke_handler(tauri::generate_handler![
@@ -1636,9 +1603,10 @@ fn setup_main_window(
         bounds.height
     );
 
-    let guard = app_handle.state::<Mutex<TrayState>>();
-    let mut state = tauri::async_runtime::block_on(guard.lock());
-    *state = TrayState {
+    *app_handle
+        .state::<std::sync::Mutex<TrayState>>()
+        .lock()
+        .expect("tray state lock poisoned") = TrayState {
         width: dimensions.width,
         tray_closed_height: dimensions.height,
         tray_open_height: phys_tray_height + dimensions.height,
