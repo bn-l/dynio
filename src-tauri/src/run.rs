@@ -184,11 +184,7 @@ pub(crate) async fn stop_child(child: &mut tokio::process::Child, group: u32, _g
 /// std runs a `.bat`/`.cmd` with arguments escaped for cmd, or refuses ones it can't escape.
 pub(crate) fn base_command(program: &str) -> tokio::process::Command {
     #[cfg(target_os = "windows")]
-    let mut command = tokio::process::Command::new(
-        which::which(program)
-            .map(std::path::PathBuf::into_os_string)
-            .unwrap_or_else(|_| program.into()),
-    );
+    let mut command = tokio::process::Command::new(windows_program(program));
     #[cfg(not(target_os = "windows"))]
     let mut command = tokio::process::Command::new(program);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -203,6 +199,36 @@ pub(crate) fn base_command(program: &str) -> tokio::process::Command {
     command.creation_flags(CREATE_NO_WINDOW);
     command.stdin(Stdio::null());
     command
+}
+
+/// `program` found as cmd would find it: a bare name is looked up on PATH with PATHEXT, so
+/// `.cmd` and `.bat` programs are found too (Rust's std only looks for `name.exe`)
+#[cfg(target_os = "windows")]
+fn windows_program(program: &str) -> std::ffi::OsString {
+    which::which(program)
+        .map(std::path::PathBuf::into_os_string)
+        .unwrap_or_else(|_| program.into())
+}
+
+/// A batch file that switches the console to UTF-8 (`chcp 65001`) and then runs the command
+/// line it was given. Programs that write in the console's code page (`where`, PowerShell and
+/// other .NET programs, batch `echo`) then print non-ASCII text intact. Because it's a batch
+/// file, Rust's std escapes every argument for cmd, or refuses one it can't escape, so a query
+/// can't run anything.
+#[cfg(target_os = "windows")]
+const UTF8_HELPER: &str = "@chcp 65001 >nul\r\n@%*\r\n";
+
+/// The UTF-8 helper's path, written into the user's temp folder the first time it's needed
+#[cfg(target_os = "windows")]
+fn utf8_helper() -> &'static std::path::Path {
+    static HELPER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    HELPER.get_or_init(|| {
+        let path = std::env::temp_dir().join("dynio-utf8.cmd");
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(UTF8_HELPER) {
+            let _ = std::fs::write(&path, UTF8_HELPER);
+        }
+        path
+    })
 }
 
 /// The PATH commands get: where CLI tools are usually installed, then dynio's own PATH. GUI apps
@@ -285,8 +311,15 @@ pub(crate) async fn run(
         return;
     }
 
-    // The arguments go to the program as they are, the query last. On Windows nothing goes
-    // through cmd, so a query can't run anything.
+    // The arguments go to the program as they are, the query last. On Windows the program runs
+    // through the UTF-8 helper, which std escapes everything for.
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = base_command(&utf8_helper().to_string_lossy());
+        command.arg(windows_program(&program));
+        command
+    };
+    #[cfg(not(target_os = "windows"))]
     let mut command = base_command(&program);
     command.args(arguments);
     command.arg(input);

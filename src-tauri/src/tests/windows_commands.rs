@@ -120,9 +120,7 @@ async fn a_batch_file_gets_the_query_or_refuses_it_but_never_runs_it() {
     {
         let _ = std::fs::remove_file(&out);
         let app = test_app();
-        let events = start_with_input(&app, bat.to_str().unwrap(), &[], &input);
-        sleep(Duration::from_secs(3)).await;
-        let events = events.lock().unwrap().clone();
+        let events = ended(&start_with_input(&app, bat.to_str().unwrap(), &[], &input)).await;
         let refused = events.iter().any(|event| matches!(event, RunEvent::Error(_)));
         let arrived = std::fs::read_to_string(&out)
             .ok()

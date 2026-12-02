@@ -94,13 +94,28 @@ pub(super) fn start_script(app: &tauri::App<tauri::test::MockRuntime>, script: &
 
 /// Waits for the run to send `Exit` and returns everything it sent
 pub(super) async fn finished(events: &Events) -> Vec<RunEvent> {
-    timeout(Duration::from_secs(10), async {
+    // Generous, for slow CI runners: PowerShell can take 10 s to start on one
+    timeout(Duration::from_secs(30), async {
         while !matches!(events.lock().unwrap().last(), Some(RunEvent::Exit(_))) {
             sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .expect("the run never sent Exit");
+    events.lock().unwrap().clone()
+}
+
+/// Waits for the run to end, with `Exit` or with `Error` (it couldn't start), and returns
+/// everything it sent
+#[cfg(target_os = "windows")]
+pub(super) async fn ended(events: &Events) -> Vec<RunEvent> {
+    timeout(Duration::from_secs(30), async {
+        while !matches!(events.lock().unwrap().last(), Some(RunEvent::Exit(_) | RunEvent::Error(_))) {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the run never ended");
     events.lock().unwrap().clone()
 }
 
