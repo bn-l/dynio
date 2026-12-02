@@ -41,8 +41,14 @@ fn schema_files_can_be_parsed_as_json() {
     let parsed_cmdconf: Result<serde_json::Value, _> = serde_json::from_str(schema_cmdconf);
     let parsed_settings: Result<serde_json::Value, _> = serde_json::from_str(schema_settings);
 
-    assert!(parsed_cmdconf.is_ok(), "cmd-config-schema.json should be valid JSON");
-    assert!(parsed_settings.is_ok(), "general-settings-schema.json should be valid JSON");
+    assert!(
+        parsed_cmdconf.is_ok(),
+        "cmd-config-schema.json should be valid JSON"
+    );
+    assert!(
+        parsed_settings.is_ok(),
+        "general-settings-schema.json should be valid JSON"
+    );
 }
 
 // These call config_dir_for with values instead of changing XDG_CONFIG_HOME, which other tests
@@ -50,7 +56,10 @@ fn schema_files_can_be_parsed_as_json() {
 
 #[test]
 fn config_dir_is_in_xdg_config_home_when_its_set() {
-    let dir = config_dir_for(Some("/custom/config".into()), std::path::Path::new("/home/someone"));
+    let dir = config_dir_for(
+        Some("/custom/config".into()),
+        std::path::Path::new("/home/someone"),
+    );
 
     assert_eq!(dir, std::path::Path::new("/custom/config/dynio"));
 }

@@ -189,4 +189,3 @@ mod filesystem_unicode {
         assert!(result.unwrap().contains("über Voßstraße"));
     }
 }
-

@@ -39,7 +39,10 @@ pub(super) fn start(
     run_program(
         program.into(),
         None,
-        arguments.iter().map(|argument| argument.to_string()).collect(),
+        arguments
+            .iter()
+            .map(|argument| argument.to_string())
+            .collect(),
         String::new(),
         None,
         channel,

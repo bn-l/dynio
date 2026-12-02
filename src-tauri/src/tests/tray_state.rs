@@ -8,4 +8,3 @@ fn tray_state_default_values() {
     assert_eq!(state.tray_open_height, 0.0);
     assert!(!state.currently_open);
 }
-

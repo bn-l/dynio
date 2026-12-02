@@ -83,4 +83,3 @@ async fn get_config_dir_command_works() {
     assert!(result.is_ok());
     assert!(result.unwrap().contains("dynio"));
 }
-

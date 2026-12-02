@@ -71,4 +71,3 @@ async fn handles_paths_with_spaces() {
 }
 
 // Spawn detached tests
-

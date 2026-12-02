@@ -12,7 +12,11 @@ fn build_windows_command_basic() {
 
 #[test]
 fn build_windows_command_with_arguments() {
-    let cmd = build_windows_command("program", &["--flag".to_string(), "-v".to_string()], "input");
+    let cmd = build_windows_command(
+        "program",
+        &["--flag".to_string(), "-v".to_string()],
+        "input",
+    );
     assert!(cmd.contains("--flag"));
     assert!(cmd.contains("-v"));
     assert!(cmd.contains("input"));
@@ -24,7 +28,10 @@ fn chcp_comes_before_program() {
     let cmd = build_windows_command("myprogram", &[], "input");
     let chcp_pos = cmd.find("chcp").expect("chcp not found");
     let program_pos = cmd.find("myprogram").expect("program not found");
-    assert!(chcp_pos < program_pos, "chcp 65001 should come before the program");
+    assert!(
+        chcp_pos < program_pos,
+        "chcp 65001 should come before the program"
+    );
 }
 
 // Test output suppression with >nul
@@ -32,7 +39,10 @@ fn chcp_comes_before_program() {
 fn chcp_output_suppressed() {
     let cmd = build_windows_command("echo", &[], "test");
     // chcp output should be redirected to nul
-    assert!(cmd.contains(">nul"), "chcp output should be suppressed with >nul");
+    assert!(
+        cmd.contains(">nul"),
+        "chcp output should be suppressed with >nul"
+    );
 }
 
 // Test command wrapper format
@@ -70,7 +80,10 @@ fn special_characters_in_input_quoted() {
 // Test multiple arguments joined correctly
 #[test]
 fn multiple_arguments_space_separated() {
-    let cmd = build_windows_command("prog", &["arg1".to_string(), "arg2".to_string(), "arg3".to_string()], "input");
+    let cmd = build_windows_command(
+        "prog",
+        &["arg1".to_string(), "arg2".to_string(), "arg3".to_string()],
+        "input",
+    );
     assert!(cmd.contains("arg1 arg2 arg3"));
 }
-

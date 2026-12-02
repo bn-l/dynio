@@ -40,9 +40,18 @@ reshowInCenter: true
     #[test]
     fn every_platforms_default_settings_file_loads() {
         for (yaml, shortcut) in [
-            (include_str!("../data/default-general-settings-macos.yaml"), "Option+Space"),
-            (include_str!("../data/default-general-settings-win.yaml"), "Alt+Space"),
-            (include_str!("../data/default-general-settings-linux.yaml"), "Alt+Space"),
+            (
+                include_str!("../data/default-general-settings-macos.yaml"),
+                "Option+Space",
+            ),
+            (
+                include_str!("../data/default-general-settings-win.yaml"),
+                "Alt+Space",
+            ),
+            (
+                include_str!("../data/default-general-settings-linux.yaml"),
+                "Alt+Space",
+            ),
         ] {
             let settings = parse(yaml);
             assert_eq!(settings.global_shortcut.as_deref(), Some(shortcut));
@@ -78,9 +87,18 @@ reshowInCenter: true
     #[test]
     fn global_shortcut_is_read_with_or_without_quotes_and_can_be_null() {
         let shortcut = |yaml: &str| parse(yaml).global_shortcut;
-        assert_eq!(shortcut(r#"globalShortcut: "Alt+Space""#).as_deref(), Some("Alt+Space"));
-        assert_eq!(shortcut("globalShortcut: Alt+Space").as_deref(), Some("Alt+Space"));
-        assert_eq!(shortcut(r#"globalShortcut: "Ctrl+Shift+#""#).as_deref(), Some("Ctrl+Shift+#"));
+        assert_eq!(
+            shortcut(r#"globalShortcut: "Alt+Space""#).as_deref(),
+            Some("Alt+Space")
+        );
+        assert_eq!(
+            shortcut("globalShortcut: Alt+Space").as_deref(),
+            Some("Alt+Space")
+        );
+        assert_eq!(
+            shortcut(r#"globalShortcut: "Ctrl+Shift+#""#).as_deref(),
+            Some("Ctrl+Shift+#")
+        );
         assert_eq!(shortcut("globalShortcut: null"), None);
         assert_eq!(shortcut("globalShortcut: ~"), None);
     }
@@ -151,14 +169,20 @@ mod loading {
 
     #[test]
     fn a_wrong_type_in_a_backend_setting_gives_the_defaults() {
-        assert_eq!(load("startMinimised: [1]\nalwaysOnTop: true"), GeneralSettings::default());
+        assert_eq!(
+            load("startMinimised: [1]\nalwaysOnTop: true"),
+            GeneralSettings::default()
+        );
     }
 
     #[test]
     fn a_missing_file_gives_the_defaults() {
         let dir = tempfile::tempdir().unwrap();
 
-        assert_eq!(load_general_settings(dir.path()), GeneralSettings::default());
+        assert_eq!(
+            load_general_settings(dir.path()),
+            GeneralSettings::default()
+        );
     }
 
     #[test]
@@ -170,10 +194,22 @@ mod loading {
     #[test]
     fn a_width_that_wouldnt_give_a_usable_window_is_replaced() {
         assert_eq!(load("maxWindowWidth: 0").max_window_width, MIN_WINDOW_WIDTH);
-        assert_eq!(load("maxWindowWidth: -5").max_window_width, MIN_WINDOW_WIDTH);
-        assert_eq!(load("maxWindowWidth: 120").max_window_width, MIN_WINDOW_WIDTH);
-        assert_eq!(load("maxWindowWidth: .nan").max_window_width, DEFAULT_MAX_WINDOW_WIDTH);
-        assert_eq!(load("maxWindowWidth: .inf").max_window_width, DEFAULT_MAX_WINDOW_WIDTH);
+        assert_eq!(
+            load("maxWindowWidth: -5").max_window_width,
+            MIN_WINDOW_WIDTH
+        );
+        assert_eq!(
+            load("maxWindowWidth: 120").max_window_width,
+            MIN_WINDOW_WIDTH
+        );
+        assert_eq!(
+            load("maxWindowWidth: .nan").max_window_width,
+            DEFAULT_MAX_WINDOW_WIDTH
+        );
+        assert_eq!(
+            load("maxWindowWidth: .inf").max_window_width,
+            DEFAULT_MAX_WINDOW_WIDTH
+        );
     }
 
     #[test]
@@ -205,13 +241,21 @@ mod shortcut {
 
     #[test]
     fn the_setting_is_used_when_it_can_be_read() {
-        assert_eq!(parse_shortcut(Some("Ctrl+Shift+K")), "Ctrl+Shift+K".parse().unwrap());
+        assert_eq!(
+            parse_shortcut(Some("Ctrl+Shift+K")),
+            "Ctrl+Shift+K".parse().unwrap()
+        );
     }
 
     #[test]
     fn every_platforms_default_shortcut_can_be_read() {
         for shortcut in ["Option+Space", "Alt+Space"] {
-            assert!(shortcut.parse::<Shortcut>().is_ok(), "{shortcut}");
+            assert!(
+                shortcut
+                    .parse::<tauri_plugin_global_shortcut::Shortcut>()
+                    .is_ok(),
+                "{shortcut}"
+            );
         }
     }
 }

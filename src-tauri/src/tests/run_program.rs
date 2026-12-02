@@ -148,20 +148,26 @@ mod process_integration {
 
     #[test]
     fn spawn_failed_error_includes_program_name() {
-        use crate::SerError;
+        use crate::error::SerError;
 
-        let io_error = std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "No such file or directory"
-        );
+        let io_error =
+            std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory");
         let err = SerError::SpawnFailed {
             program: "qalc".to_string(),
             source: io_error,
         };
 
         let msg = err.to_string();
-        assert!(msg.contains("qalc"), "Error should contain program name: {}", msg);
-        assert!(msg.contains("Failed to run"), "Error should contain 'Failed to run': {}", msg);
+        assert!(
+            msg.contains("qalc"),
+            "Error should contain program name: {}",
+            msg
+        );
+        assert!(
+            msg.contains("Failed to run"),
+            "Error should contain 'Failed to run': {}",
+            msg
+        );
     }
 
     #[tokio::test]
@@ -312,7 +318,11 @@ async fn read_chunks_shows_invalid_bytes_as_replacement_characters_and_keeps_the
 async fn read_lines_keeps_reading_after_a_line_that_is_not_valid_utf8() {
     let (tx, rx) = watch::channel(Vec::<String>::new());
 
-    read_and_send_lines(BufReader::new(Cursor::new(b"ok\n\xffbad\nafter\n".to_vec())), tx).await;
+    read_and_send_lines(
+        BufReader::new(Cursor::new(b"ok\n\xffbad\nafter\n".to_vec())),
+        tx,
+    )
+    .await;
 
     assert_eq!(*rx.borrow(), ["ok", "\u{FFFD}bad", "after"]);
 }

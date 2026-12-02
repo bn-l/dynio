@@ -16,10 +16,17 @@ fn free_slots(app: &tauri::App<tauri::test::MockRuntime>) -> usize {
     app.state::<DetachedSlots>().0.available_permits()
 }
 
-async fn launch(app: &tauri::App<tauri::test::MockRuntime>, program: &str, arguments: &[&str]) -> Result<(), String> {
+async fn launch(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    program: &str,
+    arguments: &[&str],
+) -> Result<(), String> {
     spawn_detached(
         program.to_string(),
-        arguments.iter().map(|argument| argument.to_string()).collect(),
+        arguments
+            .iter()
+            .map(|argument| argument.to_string())
+            .collect(),
         None,
         app.handle().clone(),
     )
@@ -39,11 +46,18 @@ fn the_path_puts_where_cli_tools_are_installed_before_dynios_own() {
 #[tokio::test]
 async fn refuses_when_every_slot_is_taken() {
     let app = test_app();
-    let _taken = app.state::<DetachedSlots>().0.clone().try_acquire_many_owned(50).unwrap();
+    let _taken = app
+        .state::<DetachedSlots>()
+        .0
+        .clone()
+        .try_acquire_many_owned(50)
+        .unwrap();
 
     let result = launch(&app, "true", &[]).await;
 
-    assert!(result.unwrap_err().contains("Too many background processes"));
+    assert!(result
+        .unwrap_err()
+        .contains("Too many background processes"));
 }
 
 #[tokio::test]
@@ -77,7 +91,12 @@ async fn a_program_gives_its_slot_back_when_it_exits() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn programs_started_at_the_same_time_stay_within_the_limit() {
     let app = test_app();
-    let _taken = app.state::<DetachedSlots>().0.clone().try_acquire_many_owned(48).unwrap();
+    let _taken = app
+        .state::<DetachedSlots>()
+        .0
+        .clone()
+        .try_acquire_many_owned(48)
+        .unwrap();
 
     let attempts = (0..5).map(|_| {
         let handle = app.handle().clone();

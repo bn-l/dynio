@@ -26,7 +26,10 @@ async fn output_errors_and_the_exit_code_arrive_on_the_runs_channel() {
 #[tokio::test]
 async fn exit_comes_after_all_the_output() {
     let app = test_app();
-    let events = start_script(&app, "i=1; while [ $i -le 2000 ]; do echo $i; i=$((i+1)); done");
+    let events = start_script(
+        &app,
+        "i=1; while [ $i -le 2000 ]; do echo $i; i=$((i+1)); done",
+    );
 
     let events = finished(&events).await;
 
@@ -57,7 +60,13 @@ async fn a_newer_run_stops_the_one_before_it() {
     let app = test_app();
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");
-    let first = start_script(&app, &format!("echo $$ > '{}'; echo first; exec sleep 30", pid_file.display()));
+    let first = start_script(
+        &app,
+        &format!(
+            "echo $$ > '{}'; echo first; exec sleep 30",
+            pid_file.display()
+        ),
+    );
     let second = start_script(&app, "echo second");
 
     let second = finished(&second).await;
@@ -99,7 +108,10 @@ async fn a_streamed_reply_keeps_identical_pieces_that_arrive_in_a_row() {
 #[tokio::test]
 async fn a_streamed_table_separator_arrives_whole() {
     let app = test_app();
-    let events = start_streaming(&app, "printf '|---'; sleep 0.1; printf '|---'; sleep 0.1; printf '|---|'");
+    let events = start_streaming(
+        &app,
+        "printf '|---'; sleep 0.1; printf '|---'; sleep 0.1; printf '|---|'",
+    );
 
     let events = finished(&events).await;
 

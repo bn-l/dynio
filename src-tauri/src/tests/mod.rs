@@ -1,8 +1,19 @@
-use super::*;
+// The app items and the std/tokio names the test files use, which each gets with `use super::*`
+use crate::activate::*;
+use crate::config::*;
+use crate::error::*;
+use crate::run::*;
+use crate::window::drag::*;
+use crate::window::placement::*;
+use crate::window::*;
 use std::io::Cursor;
+use std::process::Stdio;
 use std::sync::Arc;
-use tokio::io::BufReader;
+use tauri::ipc::Channel;
+use tauri::{PhysicalPosition, PhysicalSize};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::watch;
+use tokio::time::Duration;
 
 mod commands;
 mod config;

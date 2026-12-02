@@ -22,7 +22,10 @@ mod process_group {
         let app = test_app();
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("pid");
-        let events = start_script(&app, &format!("echo $$ > '{}'; exec sleep 30", pid_file.display()));
+        let events = start_script(
+            &app,
+            &format!("echo $$ > '{}'; exec sleep 30", pid_file.display()),
+        );
 
         stop_running(app.handle().clone());
 
@@ -34,7 +37,11 @@ mod process_group {
             );
         }
         assert!(
-            !events.lock().unwrap().iter().any(|event| matches!(event, RunEvent::Exit(_))),
+            !events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, RunEvent::Exit(_))),
             "a stopped run sent Exit"
         );
     }
@@ -44,7 +51,10 @@ mod process_group {
         let app = test_app();
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("pid");
-        start_script(&app, &format!("sleep 30 & echo $! > '{}'; wait", pid_file.display()));
+        start_script(
+            &app,
+            &format!("sleep 30 & echo $! > '{}'; wait", pid_file.display()),
+        );
         let sleep_pid = pid(&read_when_written(&pid_file).await);
 
         stop_running(app.handle().clone());
@@ -86,18 +96,28 @@ mod process_group {
         let pid_file = dir.path().join("pid");
         let events = start_script(
             &app,
-            &format!("(trap '' TERM; sleep 30) & echo $! > '{}'", pid_file.display()),
+            &format!(
+                "(trap '' TERM; sleep 30) & echo $! > '{}'",
+                pid_file.display()
+            ),
         );
         let job = pid(&read_when_written(&pid_file).await);
         sleep(Duration::from_millis(300)).await;
-        let exited_early = events.lock().unwrap().iter().any(|event| matches!(event, RunEvent::Exit(_)));
+        let exited_early = events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event, RunEvent::Exit(_)));
 
         stop_running(app.handle().clone());
         let job_gone = gone_within(job, STOP_GRACE + Duration::from_secs(2)).await;
         // Don't leave the job running if an assertion fails
         let _ = nix::sys::signal::kill(job, Signal::SIGKILL);
 
-        assert!(!exited_early, "Exit was sent while the job still held the output open");
+        assert!(
+            !exited_early,
+            "Exit was sent while the job still held the output open"
+        );
         assert!(job_gone, "the job that ignores SIGTERM is still running");
     }
 
@@ -133,7 +153,10 @@ mod process_group {
         let mut child = tokio::process::Command::new("sh")
             .args([
                 "-c",
-                &format!("(trap '' TERM; sleep 30) & echo $! > '{}'; wait", pid_file.display()),
+                &format!(
+                    "(trap '' TERM; sleep 30) & echo $! > '{}'; wait",
+                    pid_file.display()
+                ),
             ])
             .process_group(0)
             .spawn()
@@ -144,9 +167,15 @@ mod process_group {
         stop_child(&mut child, group, Duration::from_millis(300)).await;
         let job_gone = gone_within(job, Duration::from_secs(2)).await;
         // Don't leave the job running if the assertion fails
-        let _ = killpg(Pid::from_raw(i32::try_from(group).unwrap()), Signal::SIGKILL);
+        let _ = killpg(
+            Pid::from_raw(i32::try_from(group).unwrap()),
+            Signal::SIGKILL,
+        );
 
-        assert!(job_gone, "the background job that ignores SIGTERM is still running");
+        assert!(
+            job_gone,
+            "the background job that ignores SIGTERM is still running"
+        );
     }
 
     #[tokio::test]
