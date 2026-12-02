@@ -105,6 +105,12 @@ test-rust *args:
 test-all:
     npm run test:all
 
+# Build the test app and run the end-to-end tests (args go to wdio, e.g. --spec e2e/specs/llm.e2e.ts)
+[group('test')]
+test-e2e *args:
+    npm run build:e2e
+    npx wdio run e2e/wdio.conf.ts {{ args }}
+
 # Frontend and Rust coverage reports (into coverage/)
 [group('test')]
 cov:

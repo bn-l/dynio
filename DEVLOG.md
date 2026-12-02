@@ -1,19 +1,21 @@
 # Devlog
 
-## 2026-12-03: Upgrade to Tauri 2.13
+## 2026-12-03: Upgrade to Tauri 2.12.7, the newest the end-to-end driver supports
 
 **Why:** the end-to-end test driver (`tauri-plugin-wdio-webdriver`) needs Tauri 2.10 or later.
 
+**Why not 2.13:** every published version of the driver plugin (1.5.1, 2.0.0-next.0) needs `gtk` 0.18 and `webkit2gtk` 2.0 on Linux, and Tauri 2.13 moved to `gtk` 0.19 and `webkit2gtk` 3. A lockfile covers every platform, and two versions of a crate that links the same native library can't both be in it, so adding the plugin makes Cargo pick Tauri 2.12.7. Upstream issue: webdriverio/desktop-mobile#1182. 2.13.0 adds nothing dynio uses (mostly Android, iOS and tray features) and has no security fixes.
+
 **What changed:**
-- Tauri 2.9.5 → 2.13.0, the plugins to their latest 2.x, and the npm packages to the same major.minor (the Tauri CLI refuses to build when they differ).
-- **`rust-version` 1.94.** Tauri 2.12 needs Rust 1.90, 2.13 needs 1.92 and `tauri-plugin-fs` 2.8 needs 1.94. Cargo's resolver won't pick a version that needs a newer Rust than `rust-version`, so a lower value quietly holds the upgrade back.
+- Tauri 2.9.5 → 2.12.7 (`tauri-build` 2.7.6), the plugins to their latest versions that work with it, and the npm packages to the same major.minor (the Tauri CLI refuses to build when they differ).
+- **`rust-version` 1.91**, the highest minimum in the lockfile (`notify-types` 2.3.1; Tauri 2.12 needs 1.90). Cargo's resolver won't pick a version that needs a newer Rust than `rust-version`, so a value that's too low quietly holds upgrades back.
 - **`tauri-nspanel`** now comes from crates.io (2.1.1) instead of the `v2.1` git branch. 2.1.1 also tells the window server the panel is non-activating, which setting the style mask alone didn't, and `set_style_mask` now returns an error instead of crashing when AppKit rejects the mask, which dynio logs.
-- `TrayIconBuilder::icon_as_template` is deprecated; the tray uses `icon_templated`.
 
 **Gotchas:**
-- **The origin check.** Since 2.11.1, a command invoked from a page that isn't the app's own needs a capability, even dynio's own commands. On macOS and Linux the app's origin is `tauri://localhost`; `http://tauri.localhost` is the Windows and Android one. The IPC contract tests sent the Windows one and were refused ("run_program not allowed. Plugin not found"); they now send `tauri://localhost`. The real app loads from `tauri://localhost/` (release) or `devUrl` (dev), which both count as its own.
-- **"web content process terminated"** at the top of the debug log is logged by Tauri whenever it creates a webview, not when anything terminates.
+- **The origin check.** Since 2.11.1, a command invoked from a page that isn't the app's own needs a capability, even dynio's own commands. On macOS and Linux the app's origin is `tauri://localhost`; `http://tauri.localhost` is the Windows and Android one. The IPC contract tests sent the Windows one and were refused ("run_program not allowed. Plugin not found"); they now send `tauri://localhost`. The real app loads from `tauri://localhost` (release) or `devUrl` (dev), which both count as its own.
 - **Channel messages after a throwing handler.** Since 2.12.3, Tauri keeps delivering channel messages after `onmessage` throws, so a throw can no longer stall a run. `run.ts` still catches its own errors.
+- **"web content process terminated"** at the top of the debug log is logged by Tauri whenever it creates a webview, not when anything terminates.
+- **Upgrading.** `cargo update -p tauri` stays on the newest version that needs no other locked crate to change; `cargo update -p tauri --precise <version>` moves them too.
 
 ## 2026-12-03: Windows: the query went through cmd's parser, and stopping missed the program
 

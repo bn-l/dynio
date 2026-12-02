@@ -1,0 +1,6 @@
+#!/bin/sh
+# Prints a path over 300 characters long whose file name is the query (the last argument)
+for query; do :; done
+printf '/'
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'a-folder-with-a-long-name/'; done
+printf '%s\n' "$query"

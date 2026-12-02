@@ -63,6 +63,12 @@ fn main() {
         builder = builder.plugin(tauri_nspanel::init());
     }
 
+    // The WebDriver server for the end-to-end tests, only in builds made for them
+    #[cfg(feature = "e2e")]
+    {
+        builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    }
+
     builder
         .manage(run::KillChannel::default())
         .manage(activate::DetachedSlots::default())
@@ -107,7 +113,8 @@ fn main() {
                 tauri::image::Image::from_bytes(include_bytes!("../icons/peach-menu-bar.png"))
                     .expect("Failed to load tray icon");
             let _tray = TrayIconBuilder::new()
-                .icon_templated(tray_icon)
+                .icon(tray_icon)
+                .icon_as_template(true)
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "quit" => {

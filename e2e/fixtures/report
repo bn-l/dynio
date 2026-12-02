@@ -1,0 +1,9 @@
+#!/bin/sh
+# Prints, one per line: the query (dynio passes it as the last argument), the folder this runs in,
+# and every argument in brackets, so a test can see all of them in the list
+for query; do :; done
+printf '%s\n' "$query"
+printf 'cwd: %s\n' "$(pwd -P)"
+printf 'args:'
+printf ' [%s]' "$@"
+printf '\n'

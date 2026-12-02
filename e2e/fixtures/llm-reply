@@ -1,0 +1,31 @@
+#!/bin/sh
+# Streams a reply the way an LLM command does: in pieces, with math, a table and paragraphs. Each
+# piece is read on its own, newlines too. The table's separator row comes as `|---`, `|---` and
+# `|`, as tokens do, and dynio used to merge pieces that are the same as the one before.
+nl='
+'
+piece() {
+    printf '%s' "$1"
+    sleep 0.05
+}
+
+piece 'The area of a circle is \(A = \pi r^2\), '
+piece 'for radius \(r\).'
+piece "$nl"
+piece "$nl"
+piece '\[ E = mc^2 \]'
+piece "$nl"
+piece "$nl"
+piece '| n | n squared |'
+piece "$nl"
+piece '|---'
+piece '|---'
+piece '|'
+piece "$nl"
+piece '| 1 | 1 |'
+piece "$nl"
+piece '| 2 | 4 |'
+piece "$nl"
+piece "$nl"
+piece 'It costs $5 and $10.'
+piece "$nl"

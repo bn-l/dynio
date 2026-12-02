@@ -1,0 +1,6 @@
+#!/bin/sh
+# A command action: writes the folder this runs in and the text it was given (the last argument)
+# to the file named by the first argument
+out=$1
+for text; do :; done
+printf '%s\n%s\n' "$(pwd -P)" "$text" > "$out"

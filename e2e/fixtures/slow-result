@@ -1,0 +1,8 @@
+#!/bin/sh
+# Adds its process ID to the file named by the first argument, prints a result for the query (the
+# last argument), then keeps running, like a search that's still going
+pids=$1
+for query; do :; done
+printf '%s\n' "$$" >> "$pids"
+printf 'result: %s\n' "$query"
+exec sleep 30
