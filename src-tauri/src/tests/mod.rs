@@ -7,7 +7,6 @@ use tokio::sync::watch;
 mod commands;
 mod config;
 mod detached;
-mod general_settings_features;
 mod ipc;
 mod ipc_contract;
 mod run_program;

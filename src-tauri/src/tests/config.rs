@@ -1,5 +1,4 @@
 use super::*;
-use tempfile::tempdir;
 
 // SerError tests
 
@@ -46,44 +45,26 @@ fn schema_files_can_be_parsed_as_json() {
     assert!(parsed_settings.is_ok(), "general-settings-schema.json should be valid JSON");
 }
 
-// Test config_dir() with XDG_CONFIG_HOME override
+// These call config_dir_for with values instead of changing XDG_CONFIG_HOME, which other tests
+// running at the same time would see
+
 #[test]
-fn config_dir_respects_xdg_config_home() {
-    // Save original
-    let original = std::env::var("XDG_CONFIG_HOME").ok();
+fn config_dir_is_in_xdg_config_home_when_its_set() {
+    let dir = config_dir_for(Some("/custom/config".into()), std::path::Path::new("/home/someone"));
 
-    // Set XDG_CONFIG_HOME
-    let temp = tempdir().unwrap();
-    let custom_config = temp.path().to_str().unwrap();
-    std::env::set_var("XDG_CONFIG_HOME", custom_config);
-
-    let result = config_dir();
-    assert!(result.to_str().unwrap().contains(custom_config));
-    assert!(result.ends_with("dynio"));
-
-    // Restore original
-    match original {
-        Some(val) => std::env::set_var("XDG_CONFIG_HOME", val),
-        None => std::env::remove_var("XDG_CONFIG_HOME"),
-    }
+    assert_eq!(dir, std::path::Path::new("/custom/config/dynio"));
 }
 
 #[test]
-fn config_dir_falls_back_to_home_config() {
-    // Save original
-    let original = std::env::var("XDG_CONFIG_HOME").ok();
+fn config_dir_is_in_dot_config_when_xdg_config_home_isnt_set() {
+    let dir = config_dir_for(None, std::path::Path::new("/home/someone"));
 
-    // Remove XDG_CONFIG_HOME
-    std::env::remove_var("XDG_CONFIG_HOME");
+    assert_eq!(dir, std::path::Path::new("/home/someone/.config/dynio"));
+}
 
-    let result = config_dir();
-    // Should contain .config/dynio
-    let path_str = result.to_str().unwrap();
-    assert!(path_str.contains(".config"));
-    assert!(path_str.ends_with("dynio"));
+#[test]
+fn an_empty_xdg_config_home_counts_as_not_set() {
+    let dir = config_dir_for(Some("".into()), std::path::Path::new("/home/someone"));
 
-    // Restore original
-    if let Some(val) = original {
-        std::env::set_var("XDG_CONFIG_HOME", val);
-    }
+    assert_eq!(dir, std::path::Path::new("/home/someone/.config/dynio"));
 }

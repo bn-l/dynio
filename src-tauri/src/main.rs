@@ -98,9 +98,15 @@ fn home_dir() -> std::path::PathBuf {
 }
 
 fn config_dir() -> std::path::PathBuf {
-    match std::env::var("XDG_CONFIG_HOME") {
-        Ok(xdg) => std::path::PathBuf::from(xdg).join("dynio"),
-        Err(_) => home_dir().join(".config").join("dynio"),
+    config_dir_for(std::env::var_os("XDG_CONFIG_HOME"), &home_dir())
+}
+
+/// dynio's folder in `$XDG_CONFIG_HOME`, or in `~/.config` when that's not set. An empty
+/// `XDG_CONFIG_HOME` counts as not set, as the XDG Base Directory spec says.
+fn config_dir_for(xdg_config_home: Option<std::ffi::OsString>, home: &std::path::Path) -> std::path::PathBuf {
+    match xdg_config_home.filter(|dir| !dir.is_empty()) {
+        Some(dir) => std::path::PathBuf::from(dir).join("dynio"),
+        None => home.join(".config").join("dynio"),
     }
 }
 
@@ -694,9 +700,7 @@ fn window_dimensions_from_monitor(screen_width: f64, max_window_width: f64) -> W
 }
 
 fn reshow_in_center_setting() -> bool {
-    get_general_settings()
-        .map(|settings| settings.reshow_in_center)
-        .unwrap_or(false)
+    load_general_settings(&config_dir()).reshow_in_center
 }
 
 /// Records that the tray is open or closed and, if the window is showing, resizes it. A hidden
@@ -1456,9 +1460,9 @@ fn main() {
                 })
                 .build(app)?;
 
-            setup_default_files();
+            setup_default_files(&config_dir());
 
-            let settings = get_general_settings().expect("Could not get settings");
+            let settings = load_general_settings(&config_dir());
             log::debug!("settings: {:?}", settings);
 
             // Sync autostart state with setting
@@ -1487,19 +1491,11 @@ fn main() {
                         .build(),
                 )?;
 
-                #[cfg(target_os = "windows")]
-                let default_shortcut = "Alt+Space";
-                #[cfg(target_os = "macos")]
-                let default_shortcut = "Option+Space";
-                #[cfg(target_os = "linux")]
-                let default_shortcut = "Alt+Space";
-
-                let shortcut_str = settings
-                    .global_shortcut
-                    .as_deref()
-                    .unwrap_or(default_shortcut);
-                let shortcut: Shortcut = shortcut_str.parse().expect("Failed to parse shortcut");
-                app.global_shortcut().register(shortcut)?;
+                // Another app may already hold the shortcut. The tray icon still shows the window.
+                let shortcut = parse_shortcut(settings.global_shortcut.as_deref());
+                if let Err(error) = app.global_shortcut().register(shortcut) {
+                    log::error!("Couldn't register the global shortcut: {error}");
+                }
             }
 
             setup_splash_window(app.handle().clone());
@@ -1518,7 +1514,9 @@ fn main() {
         .expect("error while running tauri application");
 }
 
-fn setup_default_files() {
+/// Writes the example config and default settings into `dir` if they aren't there yet, with the
+/// JSON schemas editors use to check them
+fn setup_default_files(base_dir: &std::path::Path) {
     #[cfg(target_os = "windows")]
     let example_cmdconf = include_str!("./data/example-cmd-config-win.yaml");
     #[cfg(target_os = "macos")]
@@ -1535,15 +1533,10 @@ fn setup_default_files() {
     let schema_cmdconf = include_str!("./data/cmd-config-schema.json");
     let schema_settings = include_str!("./data/general-settings-schema.json");
 
-    let base_dir = config_dir();
     let settings_path = base_dir.join("general-settings.yaml");
     let cmdconf_path = base_dir.join("cmd-config.yaml");
     let schema_settings_path = base_dir.join("general-settings-schema.json");
     let schema_cmdconf_path = base_dir.join("cmd-config-schema.json");
-
-    if !base_dir.exists() {
-        std::fs::create_dir_all(&base_dir).expect("Could not create config dir");
-    }
 
     if !settings_path.exists() {
         std::fs::write(settings_path, example_settings).expect("Could not write settings");
@@ -1562,16 +1555,50 @@ fn setup_default_files() {
     }
 }
 
-fn get_general_settings() -> Result<GeneralSettings, Box<dyn std::error::Error>> {
-    let settings_path = config_dir().join("general-settings.yaml");
+/// The global shortcut when the settings don't name one, or name one that can't be read
+#[cfg(target_os = "macos")]
+const DEFAULT_SHORTCUT: &str = "Option+Space";
+#[cfg(not(target_os = "macos"))]
+const DEFAULT_SHORTCUT: &str = "Alt+Space";
 
-    if !settings_path.exists() {
-        return Err("Settings file does not exist".into());
+/// The global shortcut from the settings, or the default if it isn't set or can't be read
+/// (logged; a typo used to crash dynio at launch)
+#[cfg(desktop)]
+fn parse_shortcut(setting: Option<&str>) -> Shortcut {
+    let default = || {
+        DEFAULT_SHORTCUT
+            .parse()
+            .expect("the default shortcut is valid")
+    };
+    match setting {
+        None => default(),
+        Some(text) => text.parse().unwrap_or_else(|error| {
+            log::error!("globalShortcut \"{text}\" can't be read ({error}), so {DEFAULT_SHORTCUT} is used");
+            default()
+        }),
     }
+}
 
-    let settings_text = std::fs::read_to_string(settings_path)?;
-    let settings = serde_yaml::from_str(&settings_text)?;
-    Ok(settings)
+/// The settings in `dir`. If the file can't be read or parsed, the defaults (logged): the
+/// frontend shows settings errors to the user, and the backend starts with what it has. A max
+/// window width that wouldn't give a usable window is replaced.
+fn load_general_settings(dir: &std::path::Path) -> GeneralSettings {
+    let path = dir.join("general-settings.yaml");
+    let loaded = std::fs::read_to_string(&path)
+        .map_err(|error| error.to_string())
+        .and_then(|text| {
+            serde_yaml::from_str::<GeneralSettings>(&text).map_err(|error| error.to_string())
+        });
+    let mut settings = loaded.unwrap_or_else(|error| {
+        log::error!("Couldn't read {}: {error}. Using the default settings.", path.display());
+        GeneralSettings::default()
+    });
+    let width = general_settings::usable_window_width(settings.max_window_width);
+    if width != settings.max_window_width {
+        log::error!("maxWindowWidth {} isn't usable, so {width} is used", settings.max_window_width);
+        settings.max_window_width = width;
+    }
+    settings
 }
 
 fn setup_main_window(
