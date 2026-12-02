@@ -197,11 +197,12 @@ async fn where_lists_non_ascii_file_names_intact() {
     let dir = tempfile::tempdir().unwrap();
     write(&dir.path().join("café 中文.txt"), "");
     let app = test_app();
-    let events = finished(&start(&app, "where", &["/R", dir.path().to_str().unwrap(), "*.txt"])).await;
+    // The pattern is the query, as in the example config
+    let events = finished(&start_with_input(&app, "where", &["/R", dir.path().to_str().unwrap()], "*.txt")).await;
 
     let output = last_stdout(&events);
     assert!(
         output.iter().any(|line| line.ends_with("café 中文.txt")),
-        "where printed {output:?}"
+        "where sent {events:?}"
     );
 }
