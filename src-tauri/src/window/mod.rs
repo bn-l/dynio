@@ -500,7 +500,9 @@ pub(crate) fn setup_main_window(
                 let style_mask = StyleMask::empty()
                     .nonactivating_panel()
                     .full_size_content_view();
-                panel.set_style_mask(style_mask.into());
+                if let Err(error) = panel.set_style_mask(style_mask.into()) {
+                    log::error!("The panel will take focus from other apps: {error}");
+                }
 
                 // Set collection behavior for proper workspace handling
                 // - Transient: panel doesn't have its own space

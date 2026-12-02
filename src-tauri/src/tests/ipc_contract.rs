@@ -31,7 +31,9 @@ fn invoke(cmd: &str, args: serde_json::Value) -> Result<InvokeResponseBody, serd
             cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
+            // The app's own origin on macOS and Linux. Since Tauri 2.11.1, commands invoked from
+            // any other origin are refused unless a capability allows them.
+            url: "tauri://localhost".parse().unwrap(),
             body: InvokeBody::Json(args),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),

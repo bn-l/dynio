@@ -107,8 +107,7 @@ fn main() {
                 tauri::image::Image::from_bytes(include_bytes!("../icons/peach-menu-bar.png"))
                     .expect("Failed to load tray icon");
             let _tray = TrayIconBuilder::new()
-                .icon(tray_icon)
-                .icon_as_template(true)
+                .icon_templated(tray_icon)
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "quit" => {
