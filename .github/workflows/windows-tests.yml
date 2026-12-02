@@ -1,0 +1,35 @@
+name: windows tests
+
+# Runs the Rust tests on Windows, including the Windows command tests
+# (src-tauri/src/tests/windows_commands.rs). There's no Windows machine to run them on otherwise.
+on:
+  push:
+    branches-ignore:
+      - main
+      - release
+  workflow_dispatch:
+
+jobs:
+  rust-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # The Rust build embeds the built frontend (frontendDist is ../dist)
+      - name: build the frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml

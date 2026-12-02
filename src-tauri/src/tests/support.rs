@@ -51,6 +51,27 @@ pub(super) fn start(
     events
 }
 
+/// Starts `program` with `arguments` and `input` as its last argument, as a typed query is
+#[cfg(target_os = "windows")]
+pub(super) fn start_with_input(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    program: &str,
+    arguments: &[&str],
+    input: &str,
+) -> Events {
+    let (channel, events) = capture();
+    run_program(
+        program.into(),
+        None,
+        arguments.iter().map(|argument| argument.to_string()).collect(),
+        input.into(),
+        None,
+        channel,
+        app.handle().clone(),
+    );
+    events
+}
+
 /// Starts `sh -c script` in streaming (LLM) mode, where stdout is read as raw pieces
 pub(super) fn start_streaming(app: &tauri::App<tauri::test::MockRuntime>, script: &str) -> Events {
     let (channel, events) = capture();
