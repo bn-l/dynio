@@ -1,13 +1,13 @@
 [package]
 name = "dynio"
-version = "1.0.0"
+version = "1.11.0"
 description = "Dynio"
 authors = ["bn-l"]
 license = "AGPL-3.0"
 repository = ""
 default-run = "dynio"
 edition = "2021"
-rust-version = "1.60"
+rust-version = "1.85"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -15,13 +15,13 @@ rust-version = "1.60"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api", "tray-icon", "test", "image-png"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "1.0.61"
 tauri-plugin-autostart = { version = "2" }
 tokio = { version = "1.38.0", features = ["time", "sync", "process", "macros"] }
-serde_yaml = "0.9.34+deprecated"
+serde_yaml = "0.9.34"
 tauri-plugin-fs = { version = "2", features = ["watch"] }
 tauri-plugin-single-instance = { version = "2" }
 log = "0.4"
@@ -55,5 +55,6 @@ winapi = { version = "0.3.9", features = ["winbase"] }
 custom-protocol = [ "tauri/custom-protocol" ]
 
 [dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 tempfile = "3.6.0"
 tokio-test = "0.4.3"
