@@ -30,11 +30,30 @@ describe('processListOutput', () => {
     });
 
     describe('maxLineLength truncation', () => {
-        it('truncates at exact boundary', () => {
+        // Only what's shown is cut. raw is what Enter, Cmd+O and the icon use, and a cut path
+        // would be opened, copied or passed to a command wrongly.
+        it('cuts what is shown at the boundary, and keeps the whole line in raw', () => {
             const result = processListOutput(['abcdefghij'], { maxLineLength: 5 });
 
             expect(result[0].display).toBe('abcde');
-            expect(result[0].raw).toBe('abcde');
+            expect(result[0].raw).toBe('abcdefghij');
+        });
+
+        it('keeps a long path whole for activation', () => {
+            const path = `/Users/someone/${'deeply/nested/'.repeat(20)}file.txt`;
+            expect(path.length).toBeGreaterThan(300);
+
+            const [item] = processListOutput([path], { maxLineLength: 160 });
+
+            expect(item.raw).toBe(path);
+            expect(item.display).toHaveLength(160);
+        });
+
+        it('cuts before turning ANSI colours into HTML, so no tag is cut in half', () => {
+            const [item] = processListOutput(['\u001B[31mredredred\u001B[0m'], { maxLineLength: 8, parseAnsiColors: true });
+
+            expect(item.raw).toBe('redredred');
+            expect(item.display).not.toMatch(/<[^>]*$/);
         });
 
         it('leaves shorter lines unchanged', () => {
@@ -96,10 +115,11 @@ describe('processListOutput', () => {
             expect(result.map((item) => item.raw)).toEqual(['one a\none b', 'two a\ntwo b', 'three']);
         });
 
-        it('applies maxLineLength to the whole multi-line item', () => {
+        it('applies maxLineLength to the whole multi-line item, and keeps all of it in raw', () => {
             const result = processListOutput(['abc', 'def', '\x1eg'], { lineSplitter: '\n\x1e', maxLineLength: 5 });
 
-            expect(result[0].raw).toBe('abc\nd');
+            expect(result[0].display).toBe('abc\nd');
+            expect(result[0].raw).toBe('abc\ndef');
         });
     });
 

@@ -30,12 +30,13 @@ export function processListOutput(output: string[], options: ProcessOutputOption
         output = output.join("\n").split(lineSplitter);
     }
 
-    if(maxLineLength) {
-        output = output.map(line => line.slice(0, maxLineLength));
-    }
-
-    return output.map(line => ({
-        display: parseAnsiColors ? ansi_up.ansi_to_html(line) : line,
-        raw: stripAnsi(line),
-    }));
+    // Only what's shown is cut to maxLineLength. raw is what Enter, Cmd+O and the icon use, so it
+    // keeps the whole line. The line is cut before it becomes HTML, so no tag is cut in half.
+    return output.map((line) => {
+        const shown = maxLineLength ? line.slice(0, maxLineLength) : line;
+        return {
+            display: parseAnsiColors ? ansi_up.ansi_to_html(shown) : shown,
+            raw: stripAnsi(line),
+        };
+    });
 }

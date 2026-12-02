@@ -597,6 +597,28 @@ describe('ListDisplay.svelte', () => {
             });
         });
 
+        // The list shows long lines cut to maxLineLength, but Enter must act on the whole line
+        it('Enter copies the whole of a line that is shown shortened', async () => {
+            const path = `/Users/someone/${'deeply/nested/'.repeat(20)}file.txt`;
+            cmdConfig.set({
+                'test-cmd': createConfig({
+                    modeConfig: {
+                        mode: 'list',
+                        displayOptions: { maxLineLength: 160 },
+                        activationOptions: { activateAction: 'copy' },
+                    },
+                }),
+            });
+            stdout.set([path]);
+
+            render(ListDisplay);
+            await fireEvent.keyDown(document.body, { key: 'Enter' });
+
+            await vi.waitFor(() => {
+                expect(mockWriteText).toHaveBeenCalledWith(path);
+            });
+        });
+
         it('Enter key does NOT activate when runOnEnter is true', async () => {
             cmdConfig.set({
                 'test-cmd': createConfig({
