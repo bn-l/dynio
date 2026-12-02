@@ -22,7 +22,6 @@ thiserror = "1.0.61"
 tauri-plugin-autostart = { version = "2" }
 tokio = { version = "1.38.0", features = ["time", "sync", "process", "macros"] }
 serde_yaml = "0.9.34+deprecated"
-winapi = { version = "0.3.9", features = ["winbase"] }
 tauri-plugin-fs = { version = "2", features = ["watch"] }
 tauri-plugin-single-instance = { version = "2" }
 log = "0.4"
@@ -34,7 +33,6 @@ tauri-plugin-updater = "2"
 tauri-plugin-opener = "2"
 flexi_logger = "0.25.3"
 dotenvy = "0.15.7"
-env_logger = "0.10.2"
 
 [target."cfg(not(any(target_os = \"android\", target_os = \"ios\")))".dependencies]
 tauri-plugin-global-shortcut = "2"
@@ -45,6 +43,9 @@ tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", branch = "v2.
 
 [target."cfg(unix)".dependencies]
 nix = { version = "0.30", features = ["signal"] }
+
+[target."cfg(windows)".dependencies]
+winapi = { version = "0.3.9", features = ["winbase"] }
 
 [features]
 # this feature is used for production builds or when `devPath` points to the filesystem and the built-in dev server is disabled.
