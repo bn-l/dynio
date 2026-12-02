@@ -1,5 +1,21 @@
 # Devlog
 
+## 2026-12-03: Esc and switching commands didn't cancel a run that hadn't started yet
+
+**Symptom**: typing and pressing Esc within 30 ms still started the command afterwards, so a conversion or other side effect happened after Esc. Switching commands within 30 ms of typing ran the old text with the *new* command.
+
+**Root cause**: `Input.svelte` waits 30 ms after each key before running (`debouncedRP`), and only cancelled that wait when the component unmounted. Esc (`clearInput`) and switching commands only stopped a run that had already started. The waiting call read the current command's config when it fired, so after a switch it used the new one.
+
+**Fix**: `src/lib/stores/run.ts` owns starting and stopping runs.
+- `requestRun` is the 30 ms wait.
+- `startRun` is what `runProgram` did.
+- `stopRun` cancels the waiting run as well as stopping the started one.
+- `clearInput` moved there from `globals.ts` and calls `stopRun`.
+
+The command selector calls `stopRun` too. Both ways of switching commands (the selector and the Cmd/Ctrl+number hotkeys) therefore cancel.
+
+**Tests** (`tests/App.test.ts`, "a run still waiting on the typing delay"): typing then Esc, a hotkey switch, or a selector pick within 30 ms never calls `run_program`. The first three fail on the old code. A fourth checks that a normal pause still runs the command once. The `clearInput` tests moved from `globals.test.ts` to `run.test.ts` unchanged.
+
 ## 2026-12-03: `currentDir` was ignored
 
 **Symptom**: none noticed. A command's `currentDir` and an activation command's `commandCurrentDir` had no effect: commands ran in dynio's own folder (`/` when it's opened from Finder).

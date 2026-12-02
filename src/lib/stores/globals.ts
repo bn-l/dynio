@@ -80,16 +80,6 @@ function createTrayOpenStore() {
 
 export const trayOpen = createTrayOpenStore();
 
-export function clearInput() {
-    void invoke("stop_running");
-    query.set("");
-    stdoutLock.set(true);
-    exitCode.set(undefined);
-    running.set(false);
-    stdout.set([]);
-    stderr.set("");
-}
-
 // Status bar content
 export interface StatusBarAction {
     key: string;

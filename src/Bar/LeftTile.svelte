@@ -26,7 +26,8 @@
 </div>
 
 <script lang="ts">
-    import { currentTrayView, currentFocus, currentCmd, trayOpen, clearInput } from "$lib/stores/globals.js";
+    import { currentTrayView, currentFocus, currentCmd, trayOpen } from "$lib/stores/globals.js";
+    import { clearInput } from "$lib/stores/run.ts";
     import { blur } from 'svelte/transition';
 
     $: clampedCmdName = $currentCmd && $currentCmd?.length > 10 ? 

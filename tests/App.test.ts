@@ -579,6 +579,77 @@ describe('App.svelte', () => {
         });
     });
 
+    // Typing waits 30 ms before it runs the command. Esc and switching commands must cancel a
+    // run that's still waiting, not only one that has started.
+    describe('a run still waiting on the typing delay', () => {
+        async function typeInto(container: HTMLElement, text: string) {
+            const input = container.querySelector<HTMLInputElement>('#cmdInput');
+            if (!input) throw new Error('the input is missing');
+            await fireEvent.input(input, { target: { value: text } });
+        }
+        const runs = () => mockInvoke.mock.calls.filter(([command]) => command === 'run_program');
+
+        it('never starts when Esc is pressed straight after typing', async () => {
+            const { container } = render(App);
+            await vi.runAllTimersAsync();
+
+            await typeInto(container, 'abc');
+            await fireEvent.keyDown(document.body, { key: 'Escape' });
+            await vi.advanceTimersByTimeAsync(100);
+
+            expect(runs()).toHaveLength(0);
+            expect(get(query)).toBe('');
+        });
+
+        it('never starts when the command is switched by hotkey straight after typing', async () => {
+            cmdConfig.set({
+                'cmd-one': createConfig({ command: 'prog-one', hotkeyNumber: 1 }),
+                'cmd-two': createConfig({ command: 'prog-two', hotkeyNumber: 2 }),
+            });
+            currentCmd.set('cmd-one');
+            const { container } = render(App);
+            await vi.runAllTimersAsync();
+
+            await typeInto(container, 'abc');
+            await fireEvent.keyDown(document.body, { key: '2', ctrlKey: true });
+            await vi.advanceTimersByTimeAsync(100);
+
+            expect(get(currentCmd)).toBe('cmd-two');
+            expect(runs()).toHaveLength(0);
+        });
+
+        it('never runs the typed text with a command picked in the selector straight after typing', async () => {
+            cmdConfig.set({
+                'cmd-one': createConfig({ command: 'prog-one' }),
+                'cmd-two': createConfig({ command: 'prog-two' }),
+            });
+            currentCmd.set('cmd-one');
+            trayOpen.set(true);
+            currentTrayView.set('cmdSelector');
+            const { container } = render(App);
+            await vi.runAllTimersAsync();
+
+            await typeInto(container, 'abc');
+            const cmdTwo = container.querySelectorAll<HTMLElement>('.cmd-item')[1];
+            await fireEvent.click(cmdTwo);
+            await vi.advanceTimersByTimeAsync(100);
+
+            expect(get(currentCmd)).toBe('cmd-two');
+            expect(runs()).toHaveLength(0);
+        });
+
+        it('runs once when typing pauses', async () => {
+            const { container } = render(App);
+            await vi.runAllTimersAsync();
+
+            await typeInto(container, 'abc');
+            await vi.advanceTimersByTimeAsync(100);
+
+            expect(runs()).toHaveLength(1);
+            expect(mockInvoke).toHaveBeenCalledWith('run_program', expect.objectContaining({ input: 'abc' }));
+        });
+    });
+
     describe('Cmd/Ctrl+number hotkeys', () => {
         // Note: In jsdom, navigator.platform is not "Mac", so isMac is false
         // Therefore the modifier is Control, not Meta

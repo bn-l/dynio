@@ -54,7 +54,7 @@
     import { currentCmd, query, stdout, currentTrayView, currentFocus, stdoutLock, statusBar, keySymbols, clearStatusBarIfShowing } from "$lib/stores/globals.ts";
     import type { StatusBarState } from "$lib/stores/globals.ts";
     import { hotkeys } from "$lib/actions/hotkeys.ts";
-    import { invoke } from "@tauri-apps/api/core";
+    import { stopRun } from "$lib/stores/run.ts";
     import DisplayWrapper from "$lib/utils/DisplayWrapper.svelte";
 
     console.debug($cmdConfig);
@@ -101,7 +101,9 @@
         $currentTrayView = "stdout";
         $currentFocus = "input";
         $stdoutLock = true;
-        void invoke("stop_running");
+        // Also cancels a run still waiting on the typing delay, which would run the old text
+        // with this command
+        stopRun();
     }
 
     function capitaliseFirst(string: string | undefined) {

@@ -22,7 +22,7 @@
         bind:value={$query}
         on:input={() => {
             if(!$currentCmdConfig?.runOnEnter) {
-                debouncedRP($query);
+                requestRun($query);
             }
         }}
         on:keydown={(event) => {
@@ -33,7 +33,7 @@
                 && !event.metaKey
                 && !event.ctrlKey
             ) {
-                debouncedRP($query);
+                requestRun($query);
             }
         }}
     />
@@ -42,12 +42,10 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { currentCmdConfig } from "$lib/stores/cmd-config.js";
-    import { running, stdoutLock, stdout, exitCode, query, currentTrayView, stderr, fileHovering } from "$lib/stores/globals.js";
+    import { query, fileHovering } from "$lib/stores/globals.js";
+    import { requestRun } from "$lib/stores/run.ts";
     import { settings } from "$lib/stores/settings.ts";
-    import { invoke } from "@tauri-apps/api/core";
     import { getCurrentWebview } from "@tauri-apps/api/webview";
-    import { errors } from "$lib/stores/errors.js";
-    import { debounce } from "lodash-es";
     import { inputFocusAction } from "./InputFocusAction.ts";
 
     let inputEl: HTMLInputElement;
@@ -68,7 +66,7 @@
         // and focusing it again does nothing, so it's blurred first.
         inputEl.blur();
         inputEl.focus();
-        if (!$currentCmdConfig?.runOnEnter) debouncedRP($query);
+        if (!$currentCmdConfig?.runOnEnter) requestRun($query);
     }
 
     // Only the first dropped file is used, since the input is a single argument.
@@ -88,55 +86,6 @@
             }
         });
         // Cancel a run that's still waiting on the debounce, so it can't fire after unmount
-        return () => { debouncedRP.cancel(); void unlisten.then(f => f()); };
+        return () => { requestRun.cancel(); void unlisten.then(f => f()); };
     });
-
-    function runProgram(input: string) {
-
-        if (!$currentCmdConfig) return;
-
-        if (!input.trim() && !$currentCmdConfig.runOnEmptyInput) {
-            console.debug("Input is empty, not running program.");
-            void invoke("stop_running");
-            $stdoutLock = true;
-            $exitCode = undefined;
-            $running = false;
-            $stdout = [];
-            $stderr = "";
-            return;
-        }
-
-        console.debug("[DEBUG] Input.svelte: SETTING $running = true");
-        $running = true;
-        $stdoutLock = false;
-
-        console.debug("About to run program with: ", $currentCmdConfig.command, $currentCmdConfig.currentDir, [...($currentCmdConfig.arguments ?? []), input].join(" "));
-
-        invoke("run_program", {
-            program: $currentCmdConfig.command,
-            currentDir: $currentCmdConfig.currentDir,
-            // The input is added as the last argument.
-            arguments: [...($currentCmdConfig.arguments ?? [])],
-            input,
-            streaming: $currentCmdConfig.modeConfig.mode === "llm",
-        })
-        .then(() => {
-            $currentTrayView = "stdout";
-            console.debug("Program invoked successfully (need to listen for output).");
-        })
-        .catch(err => {
-            if(err instanceof Error) {
-                errors.addError(err.message + err.stack, "unknown");
-            } else if(typeof err === "string") {
-                errors.addError(err, "tauri");
-                
-            } else {
-                errors.addError(JSON.stringify(err), "unknown");
-            }
-        })
-    }
-        // Debounce is preventing a held backspace from clearing?
-
-    const debouncedRP = debounce((input: string) => runProgram(input), 30);
-
 </script>

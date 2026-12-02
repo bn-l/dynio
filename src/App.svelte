@@ -78,7 +78,8 @@ as regular stdout from commands) -->
     
     import { settings } from "$lib/stores/settings.js";
     // import AutoUpdater from "./Meta/AutoUpdater.svelte";
-    import { trayOpen, running, stdoutLock, query, clickInBounds, stderr, currentTrayView, currentCmd, clearInput, isMac, statusBar, scrollContainer, fileHovering } from "$lib/stores/globals.js";
+    import { trayOpen, running, stdoutLock, query, clickInBounds, stderr, currentTrayView, currentCmd, isMac, statusBar, scrollContainer, fileHovering } from "$lib/stores/globals.js";
+    import { clearInput } from "$lib/stores/run.ts";
     import { errors } from "$lib/stores/errors.ts";
     import Tray from "./Tray/Tray.svelte";
     import Input from "./Bar/Input.svelte";
