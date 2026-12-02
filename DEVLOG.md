@@ -1,5 +1,30 @@
 # Devlog
 
+## 2026-12-03: The tray size lock could freeze the app, and a late open could undo a close
+
+**Symptoms** (found in review, not seen):
+- **The app could freeze.** Pressing the hotkey while the tray was opening or closing could freeze it for good.
+- **A late open could undo a close.** An open that finished after a later close left the tray store saying "open" in a window sized for no tray.
+
+**Root causes**:
+- **The lock (backend).**
+  - `open_tray`/`close_tray` were async commands. They held the tray size lock (a tokio `Mutex`) while calling window getters, and from a worker thread those wait for the main thread to answer (tauri-runtime-wry's `getter!`).
+  - Showing the window runs on the main thread (global shortcut, tray menu), and it blocked on the same lock with `block_on` (`reposition_to_cursor_monitor`, `sync_tray_size`).
+- **The store (frontend).** The `trayOpen` store sets itself to open only after `open_tray` returns, but to closed straight away. A slow open's `.then` ran after the close.
+
+**Fix**:
+- **The lock.**
+  - `TrayState` is in a `std::sync::Mutex`, held only to copy or update it, and never across a window call.
+  - The `block_on` calls are gone.
+  - `open_tray`/`close_tray` are non-async, so Tauri runs them on the main thread in arrival order.
+
+  The no-window-calls rule is the real guarantee: on Linux (X11) global-hotkey calls the shortcut handler from its own thread.
+- **The store** remembers what was asked for last, and an open that finishes after a close doesn't set it to open.
+
+**Tests**:
+- The freeze can't be reproduced with `tauri::test`. Its mock windows answer at once, report visible and ignore resizes, so the fix rests on the lock rule.
+- `globals.test.ts`, "stays closed when an earlier open finishes after the close", failed on the old code. The existing close test checked the store before the open had finished, so it couldn't see this.
+
 ## 2026-12-03: Command actions without a shell PATH, killed after 10 minutes
 
 **Symptoms** (found in review):

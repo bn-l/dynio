@@ -61,14 +61,19 @@ export const stdout = createStdoutStore();
 function createTrayOpenStore() {
 
     const { subscribe, set: _set } = writable(false);
+    // What was asked for last. An open that finishes after a later close mustn't show the tray.
+    let wanted = false;
 
     return {
         subscribe,
         // First expand window with "open_tray" on backend *then* show tray
         // (do opposite when closing tray)
         set: (value: boolean) => {
+            wanted = value;
             if(value) {
-                void invoke("open_tray").then(() => _set(value));
+                void invoke("open_tray").then(() => {
+                    if (wanted) _set(true);
+                });
             }
             else {
                 _set(value)

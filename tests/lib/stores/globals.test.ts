@@ -102,6 +102,24 @@ describe('globals.ts stores', () => {
             expect(mockInvoke).toHaveBeenCalledWith('close_tray');
         });
 
+        // Opening waits for the window to be resized, closing doesn't. An open that finishes
+        // after a later close used to leave the tray showing in a window sized for no tray.
+        it('stays closed when an earlier open finishes after the close', async () => {
+            let finishOpen: (value: undefined) => void = () => {};
+            mockInvoke.mockImplementation((command: string) => command === 'open_tray'
+                ? new Promise((resolve) => {
+                    finishOpen = resolve;
+                })
+                : Promise.resolve());
+
+            trayOpen.set(true);
+            trayOpen.set(false);
+            finishOpen(undefined);
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+            expect(get(trayOpen)).toBe(false);
+        });
+
         it('is subscribable', () => {
             let value = false;
             const unsubscribe = trayOpen.subscribe((v) => {
