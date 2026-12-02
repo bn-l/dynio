@@ -9,7 +9,8 @@
  * improvements.
  *
  * Related regex usages:
- * - stderrFilterRegex: App.svelte line 156
+ * - stderrFilterRegex: compiled once per run in run.ts, which reports an invalid one and
+ *   doesn't filter (tested in run.test.ts)
  * - lineSplitterRegex: processListOutput.ts line 26
  * - thinkingOpenPattern/thinkingClosePattern: processLlmOutput.ts lines 22-23
  * - extractorRegexBody: activator.ts line 27 (tested in activator.test.ts)
@@ -19,67 +20,6 @@ import { processLlmOutput } from '../../../src/Tray/Stdout/LlmDisplay/processLlm
 import { processListOutput } from '../../../src/Tray/Stdout/ListDisplay/processListOutput';
 
 describe('Invalid Regex Handling', () => {
-    describe('stderrFilterRegex (used in App.svelte)', () => {
-        // stderrFilterRegex is used as: new RegExp(filterPattern)
-        // We simulate the same pattern here to test error behavior
-
-        function applyStderrFilter(lines: string[], filterPattern: string): string[] {
-            const regex = new RegExp(filterPattern);
-            return lines.filter(line => !regex.test(line));
-        }
-
-        it('throws SyntaxError on unclosed bracket', () => {
-            expect(() => {
-                applyStderrFilter(['test line'], '[invalid');
-            }).toThrow(SyntaxError);
-        });
-
-        it('throws SyntaxError on unclosed parenthesis', () => {
-            expect(() => {
-                applyStderrFilter(['test line'], '(unclosed');
-            }).toThrow(SyntaxError);
-        });
-
-        it('throws SyntaxError on invalid escape sequence', () => {
-            expect(() => {
-                applyStderrFilter(['test line'], '\\');
-            }).toThrow(SyntaxError);
-        });
-
-        it('throws SyntaxError on invalid quantifier', () => {
-            expect(() => {
-                applyStderrFilter(['test line'], '*');
-            }).toThrow(SyntaxError);
-        });
-
-        it('throws SyntaxError on unbalanced braces', () => {
-            expect(() => {
-                applyStderrFilter(['test line'], 'a{2,1}'); // min > max
-            }).toThrow(SyntaxError);
-        });
-
-        it('throws SyntaxError on invalid flag in pattern', () => {
-            // Note: RegExp constructor doesn't take flags in pattern string
-            // but certain patterns like (?z) are invalid
-            expect(() => {
-                applyStderrFilter(['test line'], '(?z)');
-            }).toThrow(SyntaxError);
-        });
-
-        it('handles valid regex patterns without error', () => {
-            expect(() => {
-                applyStderrFilter(['test line', 'error: something'], 'error:');
-            }).not.toThrow();
-        });
-
-        it('handles empty filter pattern (matches nothing specific)', () => {
-            // Empty string regex matches everything
-            const result = applyStderrFilter(['line1', 'line2'], '');
-            // All lines match empty regex, so all are filtered out
-            expect(result).toHaveLength(0);
-        });
-    });
-
     describe('lineSplitterRegex (used in processListOutput.ts)', () => {
         it('throws SyntaxError on invalid regex pattern', () => {
             expect(() => {

@@ -78,7 +78,7 @@ as regular stdout from commands) -->
     
     import { settings } from "$lib/stores/settings.js";
     // import AutoUpdater from "./Meta/AutoUpdater.svelte";
-    import { trayOpen, running, stdoutLock, query, clickInBounds, stderr, currentTrayView, currentCmd, isMac, statusBar, scrollContainer, fileHovering } from "$lib/stores/globals.js";
+    import { trayOpen, query, clickInBounds, stderr, currentTrayView, currentCmd, isMac, statusBar, scrollContainer, fileHovering } from "$lib/stores/globals.js";
     import { clearInput } from "$lib/stores/run.ts";
     import { errors } from "$lib/stores/errors.ts";
     import Tray from "./Tray/Tray.svelte";
@@ -90,8 +90,7 @@ as regular stdout from commands) -->
     import { listen } from "@tauri-apps/api/event";
     import type { Event, UnlistenFn } from "@tauri-apps/api/event";
     import { stdout } from "$lib/stores/globals.js";
-    import { currentCmdConfig, cmdConfig } from "$lib/stores/cmd-config.ts";
-    import { debounce } from "lodash-es";
+    import { cmdConfig } from "$lib/stores/cmd-config.ts";
     import { invoke } from "@tauri-apps/api/core";
     import { hotkeys } from "$lib/actions/hotkeys.ts";
     import { tick } from "svelte";
@@ -132,65 +131,10 @@ as regular stdout from commands) -->
 
     // Starts closed
     // Closes: upon hiding (done in event listener below)
-    // Opens: whenever stdout is received (done in stdout listener below)
+    // Opens: whenever a run sends output (run.ts)
+    // A run's output arrives on its own channel and is handled in run.ts
 
-    // -------------- Backend Stdout Event Listener --------------- //
-
-    // If running don't clear output. Set time out to clear it. else clear it.
-
-    let timeout: number | NodeJS.Timeout = 0;
-    let emptyStdCounter = 0;
     let clearInputTimeout: number | NodeJS.Timeout = 0;
-
-    onMount(() => {
-        const unlisten = listen("stdout", (e: Event<string[]>) => {
-            $trayOpen = true;
-            if($stdoutLock) return;
-
-            clearTimeout(timeout);
-            // Debounce if it will set stdout to [] to prevent output flashing.
-            if(e.payload.length === 0) {
-                emptyStdCounter += 1;
-                // If 3 empties in a row, clear immediately.
-                if(emptyStdCounter > 3) {
-                    emptyStdCounter = 0;
-                    $stdout = [];
-                    return;
-                }
-                timeout = setTimeout(() => {
-                    $stdout = [];
-                },  $currentCmdConfig?.noOutputTimeoutMs ?? 800);
-                return;
-            }
-            clearTimeout(timeout);
-            emptyStdCounter = 0;
-
-            $stdout = $currentCmdConfig?.modeConfig?.displayOptions?.reverse ?
-                e.payload.reverse() :
-                e.payload;
-
-        });
-        return () => { void unlisten.then( f => f()) };
-    }); 
-
-    // -------------- Backend Stderr Event Listener --------------- //
-
-    onMount(() => {
-        const unlisten = listen("stderr", (e: Event<string[]>) => {
-            const filterPattern = $currentCmdConfig?.modeConfig?.displayOptions?.stderrFilterRegex;
-            let lines = e.payload;
-            if (filterPattern) {
-                const regex = new RegExp(filterPattern);
-                lines = lines.filter(line => !regex.test(line));
-            }
-            const stderrText = lines.join("\n").trim();
-            $stderr = stderrText;
-            if (stderrText.length > 0) {
-                $trayOpen = true;
-            }
-        });
-        return () => { void unlisten.then( f => f()) };
-    }); 
 
     // ----------- Backend window hide Event Listener ------------- //
 
@@ -211,22 +155,6 @@ as regular stdout from commands) -->
                 clearTimeout(clearInputTimeout);
                 document.getElementById("cmdInput")?.focus();
             }
-        });
-        return () => { void unlisten.then( f => f()) };
-    }); 
-
-
-    // --------------- Backend exit Event Listener --------------- //
-
-    const exitHandler = debounce(() => {
-        console.debug("[DEBUG] exitHandler EXECUTING, setting $running = false");
-        $running = false;
-    }, 100);
-
-    onMount(() => {
-        const unlisten = listen("exit", (e: Event<number | undefined>) => {
-            console.debug("[DEBUG] exit event received, code:", e.payload, "current $running:", $running);
-            exitHandler();
         });
         return () => { void unlisten.then( f => f()) };
     });

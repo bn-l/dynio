@@ -43,7 +43,9 @@ vi.mock('@tauri-apps/api/event', () => ({
     listen: (eventName: string, handler: EventHandler<unknown>) => mockListen(eventName, handler),
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({
+// The real Channel class is kept, so a run's output goes through it as it would in the app
+vi.mock('@tauri-apps/api/core', async importOriginal => ({
+    ...await importOriginal<typeof import('@tauri-apps/api/core')>(),
     invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
@@ -86,6 +88,15 @@ vi.mock('../src/lib/utils/config-file-utils.ts', () => ({
 
 // Import after mocking
 import App from '../src/App.svelte';
+import { startRun } from '$lib/stores/run';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { lastRunChannel, send } from './helpers/runChannel';
+
+/** Starts a run of the current command, and returns the channel its output arrives on */
+function startedRun(input: string) {
+    startRun(input);
+    return lastRunChannel(mockInvoke);
+}
 
 // Helper to emit Tauri events
 function emitEvent<T>(eventName: string, payload: T) {
@@ -112,6 +123,7 @@ describe('App.svelte', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.useFakeTimers();
+        mockIPC(() => undefined);
         mockInvoke.mockResolvedValue(undefined);
         mockOpenUrl.mockResolvedValue(undefined);
         mockGetCurrentWindow.mockReturnValue({
@@ -153,250 +165,9 @@ describe('App.svelte', () => {
 
     afterEach(() => {
         cleanup();
+        clearMocks();
         vi.restoreAllMocks();
         vi.useRealTimers();
-    });
-
-    describe('stdout event handling', () => {
-        it('opens tray on stdout event', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            trayOpen.set(false);
-            stdoutLock.set(false);
-            emitEvent('stdout', ['line 1', 'line 2']);
-
-            // trayOpen store uses async invoke before setting, need to flush
-            await vi.runAllTimersAsync();
-
-            expect(get(trayOpen)).toBe(true);
-        });
-
-        it('updates $stdout with payload', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            stdoutLock.set(false);
-            emitEvent('stdout', ['line 1', 'line 2']);
-
-            expect(get(stdout)).toEqual(['line 1', 'line 2']);
-        });
-
-        it('reverses payload when reverse=true', async () => {
-            cmdConfig.set({
-                'test-cmd': createConfig({
-                    modeConfig: {
-                        mode: 'list',
-                        displayOptions: { reverse: true },
-                        activationOptions: {},
-                    },
-                }),
-            });
-
-            render(App);
-            await vi.runAllTimersAsync();
-
-            stdoutLock.set(false);
-            emitEvent('stdout', ['a', 'b', 'c']);
-
-            expect(get(stdout)).toEqual(['c', 'b', 'a']);
-        });
-
-        it('ignores stdout when $stdoutLock=true', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            stdoutLock.set(true);
-            stdout.set(['existing']);
-            emitEvent('stdout', ['new']);
-
-            expect(get(stdout)).toEqual(['existing']);
-        });
-
-        it('increments emptyStdCounter on empty payload', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            stdoutLock.set(false);
-            stdout.set(['existing']);
-
-            // First empty - sets timeout
-            emitEvent('stdout', []);
-            expect(get(stdout)).toEqual(['existing']); // Not cleared yet
-
-            // Advance timeout
-            await vi.advanceTimersByTimeAsync(800);
-            expect(get(stdout)).toEqual([]);
-        });
-
-        it('clears stdout immediately after 3+ empty payloads', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            stdoutLock.set(false);
-            stdout.set(['existing']);
-
-            // Send 4 empties (counter > 3)
-            emitEvent('stdout', []);
-            emitEvent('stdout', []);
-            emitEvent('stdout', []);
-            emitEvent('stdout', []);
-
-            expect(get(stdout)).toEqual([]);
-        });
-
-        it('uses noOutputTimeoutMs from config', async () => {
-            cmdConfig.set({
-                'test-cmd': createConfig({
-                    noOutputTimeoutMs: 200,
-                }),
-            });
-
-            render(App);
-            await vi.runAllTimersAsync();
-
-            stdoutLock.set(false);
-            stdout.set(['existing']);
-            emitEvent('stdout', []);
-
-            // Not yet cleared at 199ms
-            await vi.advanceTimersByTimeAsync(199);
-            expect(get(stdout)).toEqual(['existing']);
-
-            // Cleared at 200ms
-            await vi.advanceTimersByTimeAsync(1);
-            expect(get(stdout)).toEqual([]);
-        });
-
-        it('resets emptyStdCounter on non-empty payload', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            stdoutLock.set(false);
-            stdout.set(['existing']);
-
-            // Send 2 empties
-            emitEvent('stdout', []);
-            emitEvent('stdout', []);
-
-            // Then non-empty - should reset counter
-            emitEvent('stdout', ['new']);
-            expect(get(stdout)).toEqual(['new']);
-
-            // 3 more empties needed to clear immediately
-            emitEvent('stdout', []);
-            emitEvent('stdout', []);
-            emitEvent('stdout', []);
-            // Still not cleared immediately (only 3, need > 3)
-            expect(get(stdout)).toEqual(['new']);
-        });
-    });
-
-    describe('stderr event handling', () => {
-        it('updates $stderr with content', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            emitEvent('stderr', ['error line 1', 'error line 2']);
-
-            expect(get(stderr)).toBe('error line 1\nerror line 2');
-        });
-
-        it('opens tray when stderr has content', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            trayOpen.set(false);
-            emitEvent('stderr', ['error']);
-
-            // trayOpen store uses async invoke before setting, need to flush
-            await vi.runAllTimersAsync();
-
-            expect(get(trayOpen)).toBe(true);
-        });
-
-        it('does not open tray when stderr is empty', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            trayOpen.set(false);
-            emitEvent('stderr', ['']);
-
-            expect(get(trayOpen)).toBe(false);
-        });
-
-        it('filters stderr with stderrFilterRegex', async () => {
-            cmdConfig.set({
-                'test-cmd': createConfig({
-                    modeConfig: {
-                        mode: 'list',
-                        displayOptions: { stderrFilterRegex: '^DEBUG:' },
-                        activationOptions: {},
-                    },
-                }),
-            });
-
-            render(App);
-            await vi.runAllTimersAsync();
-
-            emitEvent('stderr', ['DEBUG: ignored', 'ERROR: kept', 'DEBUG: also ignored']);
-
-            expect(get(stderr)).toBe('ERROR: kept');
-        });
-
-        it('does not open tray if all stderr filtered out', async () => {
-            cmdConfig.set({
-                'test-cmd': createConfig({
-                    modeConfig: {
-                        mode: 'list',
-                        displayOptions: { stderrFilterRegex: '.*' },
-                        activationOptions: {},
-                    },
-                }),
-            });
-
-            render(App);
-            await vi.runAllTimersAsync();
-
-            trayOpen.set(false);
-            emitEvent('stderr', ['everything filtered']);
-
-            expect(get(trayOpen)).toBe(false);
-        });
-    });
-
-    describe('exit event handling', () => {
-        it('sets $running=false (debounced 100ms)', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            running.set(true);
-            emitEvent('exit', 0);
-
-            // Not yet - debounced
-            expect(get(running)).toBe(true);
-
-            await vi.advanceTimersByTimeAsync(100);
-            expect(get(running)).toBe(false);
-        });
-
-        it('debounces multiple exit events', async () => {
-            render(App);
-            await vi.runAllTimersAsync();
-
-            running.set(true);
-
-            emitEvent('exit', 0);
-            await vi.advanceTimersByTimeAsync(50);
-            emitEvent('exit', 1);
-            await vi.advanceTimersByTimeAsync(50);
-
-            // Still running - debounce restarted
-            expect(get(running)).toBe(true);
-
-            await vi.advanceTimersByTimeAsync(50);
-            expect(get(running)).toBe(false);
-        });
     });
 
     describe('main_hide_unhide event handling', () => {
@@ -1075,15 +846,13 @@ describe('App.svelte', () => {
             const { container } = render(App);
             await vi.runAllTimersAsync();
 
-            stdoutLock.set(false);
             query.set('ukr');
-            emitEvent('stdout', ['/docs/Ukrainian.txt', '/books/Ukridge.m4b']);
+            send(startedRun('ukr'), { event: 'stdout', data: ['/docs/Ukrainian.txt', '/books/Ukridge.m4b'] });
             await vi.runAllTimersAsync();
             expect(container.querySelector('#listDisplay')).not.toBeNull();
 
             query.set('uk');
-            emitEvent('stdout', []);
-            emitEvent('exit', 0);
+            send(startedRun('uk'), { event: 'stdout', data: [] }, { event: 'exit', data: 0 });
             await vi.runAllTimersAsync();
 
             expect(container.querySelector('#listDisplay')).toBeNull();
@@ -1249,9 +1018,8 @@ describe('App.svelte', () => {
             await vi.runAllTimersAsync();
 
             // Simulate active streaming
-            running.set(true);
-            stdoutLock.set(false);
-            emitEvent('stdout', ['streaming', 'output']);
+            const run = startedRun('query');
+            send(run, { event: 'stdout', data: ['streaming', 'output'] });
             await vi.runAllTimersAsync();
 
             expect(get(stdout)).toEqual(['streaming', 'output']);
@@ -1270,9 +1038,8 @@ describe('App.svelte', () => {
             // Open tray and add content
             trayOpen.set(true);
             await vi.runAllTimersAsync();
-            running.set(true);
-            stdoutLock.set(false);
-            emitEvent('stdout', ['output']);
+            const run = startedRun('query');
+            send(run, { event: 'stdout', data: ['output'] });
             await vi.runAllTimersAsync();
 
             // Hide event
@@ -1286,9 +1053,8 @@ describe('App.svelte', () => {
             render(App);
             await vi.runAllTimersAsync();
 
-            running.set(true);
-            stdoutLock.set(false);
-            emitEvent('stdout', ['initial output']);
+            const run = startedRun('query');
+            send(run, { event: 'stdout', data: ['initial output'] });
 
             // Hide while streaming
             emitEvent('main_hide_unhide', 'hide');
@@ -1296,8 +1062,8 @@ describe('App.svelte', () => {
 
             // More stdout events after hide - should not crash
             expect(() => {
-                emitEvent('stdout', ['more output']);
-                emitEvent('stdout', ['even more']);
+                send(run, { event: 'stdout', data: ['more output'] });
+                send(run, { event: 'stdout', data: ['even more'] });
             }).not.toThrow();
 
             // Stdout preserves last value before lock/debounce
@@ -1308,9 +1074,8 @@ describe('App.svelte', () => {
             render(App);
             await vi.runAllTimersAsync();
 
-            running.set(true);
-            stdoutLock.set(false);
-            emitEvent('stdout', ['output']);
+            const run = startedRun('query');
+            send(run, { event: 'stdout', data: ['output'] });
 
             // Hide
             emitEvent('main_hide_unhide', 'hide');
@@ -1335,16 +1100,14 @@ describe('App.svelte', () => {
             render(App);
             await vi.runAllTimersAsync();
 
-            running.set(true);
-            stdoutLock.set(false);
-            emitEvent('stdout', ['output']);
+            const run = startedRun('query');
+            send(run, { event: 'stdout', data: ['output'] });
 
             // Hide
             emitEvent('main_hide_unhide', 'hide');
 
             // Exit event while hidden
-            emitEvent('exit', 0);
-            await vi.advanceTimersByTimeAsync(100);
+            send(run, { event: 'exit', data: 0 });
 
             expect(get(running)).toBe(false);
         });
@@ -1402,41 +1165,8 @@ describe('App.svelte', () => {
     });
 
     describe('event listener cleanup', () => {
-        it('cleans up stdout listener on unmount', async () => {
-            const { unmount } = render(App);
-            await vi.runAllTimersAsync();
 
-            expect(eventHandlers['stdout']).toBeDefined();
 
-            unmount();
-            await vi.runAllTimersAsync();
-
-            expect(eventHandlers['stdout']).toBeUndefined();
-        });
-
-        it('cleans up stderr listener on unmount', async () => {
-            const { unmount } = render(App);
-            await vi.runAllTimersAsync();
-
-            expect(eventHandlers['stderr']).toBeDefined();
-
-            unmount();
-            await vi.runAllTimersAsync();
-
-            expect(eventHandlers['stderr']).toBeUndefined();
-        });
-
-        it('cleans up exit listener on unmount', async () => {
-            const { unmount } = render(App);
-            await vi.runAllTimersAsync();
-
-            expect(eventHandlers['exit']).toBeDefined();
-
-            unmount();
-            await vi.runAllTimersAsync();
-
-            expect(eventHandlers['exit']).toBeUndefined();
-        });
 
         it('cleans up main_hide_unhide listener on unmount', async () => {
             const { unmount } = render(App);

@@ -1,5 +1,46 @@
 # Devlog
 
+## 2026-12-03: Runs could leak into each other, and stopping could miss things
+
+**Symptoms** (found in review, none noticed in use):
+- Output from a stopped or replaced run could arrive after the next run started and replace its results. If the new run printed nothing, the old results stayed.
+- A late message after Esc reopened the tray.
+- A stop arriving while the command was starting was lost, and the command ran to the end. An older run could even win over a newer one.
+- `exit` could arrive before the last output, so a reply looked finished with text still to come. A 100 ms debounce on `exit` hid most of it.
+- Stopping left a program the command started running if the command itself exited on SIGTERM and that program ignored it.
+- Under the new channels, an invalid `stderrFilterRegex` would have held up every later message.
+
+**Root causes**:
+- Output went out as global events (`stdout`, `stderr`, `exit`) with nothing saying which run they came from.
+- `run_program` and `stop_running` were separate async tasks, and the stop handle was stored only after the spawn.
+- `exit` was sent when the command exited, without waiting for the readers.
+- `stop_child` only sent SIGKILL if the *command* outlived the grace period.
+- `finish_flag` was only checked after a line arrived, so a reader waiting on a pipe a leftover program held open never ended.
+- The `$trayOpen = true` in the stdout listener came before the `stdoutLock` check.
+
+**Fix**:
+- **Per-run channel.** Each run gets its own `tauri::ipc::Channel<RunEvent>` (`onEvent`) instead of global events. Tauri's docs recommend channels for child-process output.
+- **Ordered start and stop.** `run_program` and `stop_running` are non-async, so Tauri runs them on the main thread in arrival order. `run_program` stores the new stop handle and stops the previous run before spawning a `run` task. A run stopped before its task starts never spawns.
+- **The run task owns its parts.** It owns the command, its readers and collectors. It sends `Exit` only after both readers reach the end of their pipe. On a stop it aborts them (`finish_flag` is gone).
+- **Whole-group stop.** `stop_child` takes the process group ID noted at spawn. After SIGTERM it waits for everything in the group to exit, then sends SIGKILL to whatever is left after the grace period.
+- **Frontend.**
+  - `run.ts` handles the messages. It ignores messages, timers and `invoke` replies that don't belong to the active run's channel.
+  - It compiles `stderrFilterRegex` once per run, reporting an invalid one.
+  - Its handler can't throw.
+  - The exit debounce is gone, since exit is now always last.
+  - The empty-update counter resets on every stop.
+  - `App.svelte` lost its three listeners; `started` (which nothing listened to) is gone.
+
+**Tests**:
+- **Rust (`tests/runs.rs`, `tests/stop_running.rs`)**: output, stderr and exit code on the channel; `Exit` after 2,000 lines; an unstartable program gives `Error` and no `Exit`; a newer run stops the older one, and each run's output stays on its own channel; a stop right after the start is never lost.
+- **Rust, failed on the old code**: the background job that ignores SIGTERM is killed; a run whose output a leftover program holds open isn't reported finished, and a stop ends it.
+- **Frontend (`run.test.ts`)**: the old stdout and stderr tests moved from `App.test.ts` with the same assertions; output after Esc neither shows nor reopens the tray; replaced runs are ignored, including their late `invoke` reply; an invalid regex is reported once and later messages are still handled.
+  - The two exit tests asserted the 100 ms debounce. They now assert that `running` turns false as soon as the run exits.
+  - The tests send messages to the real `Channel` through `onmessage`. Tauri's ordering internals have no public typed API.
+- **Removed**: two reader tests for `finish_flag`, the App listener-cleanup tests for the removed listeners, and the copied stderr filter in `invalid-regex-handling.test.ts`.
+
+**Gotcha**: `cargo llvm-cov` needs `LLVM_COV`/`LLVM_PROFDATA` pointing at Homebrew's `llvm@23` (this Rust is from Homebrew, so there's no `llvm-tools-preview`).
+
 ## 2026-12-03: LaTeX in LLM replies wasn't rendered
 
 **Symptom**: math in GPT replies sometimes showed as raw LaTeX.

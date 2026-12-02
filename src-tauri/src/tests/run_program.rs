@@ -8,32 +8,14 @@ async fn reads_lines_and_sends_to_channel() {
     let lines = reader.lines();
 
     let (tx, mut rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_lines(lines, tx, finish_flag).await;
+    read_and_send_lines(lines, tx).await;
 
     let result = rx.borrow_and_update().clone();
     assert_eq!(result.len(), 3);
     assert_eq!(result[0], "line1");
     assert_eq!(result[1], "line2");
     assert_eq!(result[2], "line3");
-}
-
-#[tokio::test]
-async fn read_lines_respects_finish_flag() {
-    let data = b"line1\nline2\nline3\n";
-    let cursor = Cursor::new(data.to_vec());
-    let reader = BufReader::new(cursor);
-    let lines = reader.lines();
-
-    let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(true)); // Already finished
-
-    read_and_send_lines(lines, tx, finish_flag).await;
-
-    // Should stop immediately
-    let result = rx.borrow().clone();
-    assert!(result.is_empty() || result.len() < 3);
 }
 
 #[tokio::test]
@@ -44,9 +26,8 @@ async fn read_lines_handles_empty_input() {
     let lines = reader.lines();
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_lines(lines, tx, finish_flag).await;
+    read_and_send_lines(lines, tx).await;
 
     let result = rx.borrow().clone();
     assert!(result.is_empty());
@@ -60,9 +41,8 @@ async fn read_lines_handles_utf8_correctly() {
     let lines = reader.lines();
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_lines(lines, tx, finish_flag).await;
+    read_and_send_lines(lines, tx).await;
 
     let result = rx.borrow().clone();
     assert_eq!(result.len(), 3);
@@ -80,9 +60,8 @@ async fn read_lines_handles_very_long_lines() {
     let lines = reader.lines();
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_lines(lines, tx, finish_flag).await;
+    read_and_send_lines(lines, tx).await;
 
     let result = rx.borrow().clone();
     assert_eq!(result.len(), 1);
@@ -96,29 +75,13 @@ async fn reads_chunks_immediately() {
     let reader = BufReader::new(cursor);
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_chunks(reader, tx, finish_flag).await;
+    read_and_send_chunks(reader, tx).await;
 
     let result = rx.borrow().clone();
     assert!(!result.is_empty());
     let joined: String = result.join("");
     assert_eq!(joined, "chunk data without newlines");
-}
-
-#[tokio::test]
-async fn read_chunks_respects_finish_flag() {
-    let data = b"chunk data";
-    let cursor = Cursor::new(data.to_vec());
-    let reader = BufReader::new(cursor);
-
-    let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(true)); // Already finished
-
-    read_and_send_chunks(reader, tx, finish_flag).await;
-
-    let result = rx.borrow().clone();
-    assert!(result.is_empty());
 }
 
 #[tokio::test]
@@ -128,9 +91,8 @@ async fn read_chunks_handles_utf8() {
     let reader = BufReader::new(cursor);
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_chunks(reader, tx, finish_flag).await;
+    read_and_send_chunks(reader, tx).await;
 
     let result = rx.borrow().clone();
     let joined: String = result.join("");
@@ -144,9 +106,8 @@ async fn read_chunks_handles_empty_input() {
     let reader = BufReader::new(cursor);
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_chunks(reader, tx, finish_flag).await;
+    read_and_send_chunks(reader, tx).await;
 
     let result = rx.borrow().clone();
     assert!(result.is_empty());
@@ -164,9 +125,8 @@ async fn read_chunks_skips_invalid_utf8_gracefully() {
     let reader = BufReader::new(cursor);
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_chunks(reader, tx, finish_flag).await;
+    read_and_send_chunks(reader, tx).await;
 
     // Invalid UTF-8 bytes should be skipped, result should be empty
     let result = rx.borrow().clone();
@@ -184,9 +144,8 @@ async fn read_chunks_handles_mixed_valid_invalid_utf8() {
     let reader = BufReader::new(cursor);
 
     let (tx, rx) = watch::channel(Vec::<String>::new());
-    let finish_flag = Arc::new(AtomicBool::new(false));
 
-    read_and_send_chunks(reader, tx, finish_flag).await;
+    read_and_send_chunks(reader, tx).await;
 
     let result = rx.borrow().clone();
     let joined = result.join("");
@@ -229,9 +188,8 @@ mod process_integration {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
         let _ = child.wait().await;
 
         let result = rx.borrow().clone();
@@ -249,9 +207,8 @@ mod process_integration {
         let reader = BufReader::new(stdout);
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_chunks(reader, tx, finish_flag).await;
+        read_and_send_chunks(reader, tx).await;
         let _ = child.wait().await;
 
         let result = rx.borrow().clone();
@@ -271,9 +228,8 @@ mod process_integration {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
         let _ = child.wait().await;
 
         let result = rx.borrow().clone();
@@ -293,9 +249,8 @@ mod process_integration {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
         let _ = child.wait().await;
 
         let result = rx.borrow().clone();
@@ -318,9 +273,8 @@ mod process_integration {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
         let _ = child.wait().await;
 
         let result = rx.borrow().clone();

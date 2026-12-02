@@ -23,11 +23,14 @@ import type { DragDropEvent } from '@tauri-apps/api/webview';
 import type { EventCallback } from '@tauri-apps/api/event';
 import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import Input from '../../src/Bar/Input.svelte';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 
 // Mock Tauri APIs
 const mockInvoke = vi.fn();
 
-vi.mock('@tauri-apps/api/core', () => ({
+// The real Channel class is kept: a run passes one to run_program for its output
+vi.mock('@tauri-apps/api/core', async importOriginal => ({
+    ...await importOriginal<typeof import('@tauri-apps/api/core')>(),
     invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
@@ -77,6 +80,7 @@ function createConfig(overrides: Partial<CmdConfigItem> = {}): CmdConfigItem {
 describe('Input.svelte', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockIPC(() => undefined);
         mockInvoke.mockResolvedValue(undefined);
 
         // Reset stores
@@ -101,6 +105,7 @@ describe('Input.svelte', () => {
 
     afterEach(() => {
         cleanup();
+        clearMocks();
         vi.restoreAllMocks();
     });
 

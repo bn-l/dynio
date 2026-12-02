@@ -16,10 +16,9 @@ use tokio::time::Duration;
 #[cfg(target_os = "windows")]
 use winapi::um::winbase::CREATE_NO_WINDOW;
 
+use tauri::ipc::Channel;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-
-use std::sync::atomic::{self, AtomicBool};
 
 mod general_settings;
 use general_settings::GeneralSettings;
@@ -135,88 +134,48 @@ impl serde::Serialize for SerError {
     }
 }
 
-fn create_collector<R: Runtime>(app_handle: AppHandle<R>) -> (VecSender, VecSender) {
-    let (stdout_tx, mut stdout_rx) = tokio::sync::watch::channel(Vec::<String>::new());
-    let (stderr_tx, mut stderr_rx) = tokio::sync::watch::channel(Vec::<String>::new());
-
-    let app_handle1 = app_handle.clone();
-    tokio::spawn(async move {
-        loop {
-            let mut update = stdout_rx.borrow_and_update().clone();
-            update.dedup();
-            if !update.is_empty() {
-                log::debug!("stdout output: {:?}", update);
-            }
-            let _ = app_handle1.emit("stdout", update);
-            if stdout_rx.changed().await.is_err() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(POLL_DELAY_MS)).await;
-        }
-    });
-
-    let app_handle2 = app_handle.clone();
-    tokio::spawn(async move {
-        loop {
-            let update = stderr_rx.borrow_and_update().clone();
-            if update.is_empty() {
-                log::debug!("No stderr output.");
-            } else {
-                log::debug!("stderr output: {:?}", update);
-            }
-            let _ = app_handle2.emit("stderr", update);
-            if stderr_rx.changed().await.is_err() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(POLL_DELAY_MS)).await;
-        }
-    });
-
-    (stdout_tx, stderr_tx)
+/// What a running command sends to the frontend, on the channel it was started with
+#[derive(Clone, Serialize)]
+#[cfg_attr(test, derive(Deserialize, Debug, PartialEq))]
+#[serde(rename_all = "camelCase", tag = "event", content = "data")]
+enum RunEvent {
+    /// All of stdout so far: lines, or raw chunks when streaming
+    Stdout(Vec<String>),
+    /// All of stderr so far
+    Stderr(Vec<String>),
+    /// The command couldn't be started
+    Error(String),
+    /// The command ended by itself, after all its output was sent. No code if a signal ended it.
+    Exit(Option<i32>),
 }
 
+/// The way to stop the run that's going. `run_program` and `stop_running` are non-async
+/// commands, which Tauri runs on the main thread in the order they arrive, so a stop can't
+/// overtake the start it follows and a newer run always stops the one before it.
+#[derive(Default)]
 struct KillChannel {
-    kill_sender: tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-}
-impl Default for KillChannel {
-    fn default() -> Self {
-        KillChannel {
-            kill_sender: tokio::sync::Mutex::new(None),
-        }
-    }
+    kill_sender: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 /// Reads stdout/stderr line-by-line. Waits for newline characters before emitting.
 /// Used for list/single display modes where output is naturally line-oriented.
-async fn read_and_send_lines<R>(
-    mut lines: tokio::io::Lines<tokio::io::BufReader<R>>,
-    sender: VecSender,
-    finish_flag: std::sync::Arc<AtomicBool>,
-) where
+async fn read_and_send_lines<R>(mut lines: tokio::io::Lines<tokio::io::BufReader<R>>, sender: VecSender)
+where
     R: tokio::io::AsyncRead + Unpin,
 {
     while let Ok(Some(line)) = lines.next_line().await {
-        if finish_flag.load(atomic::Ordering::Relaxed) {
-            break;
-        }
         sender.send_modify(|vec| vec.push(line));
     }
 }
 
 /// Reads stdout as raw byte chunks, emitting data as soon as it's available.
 /// Used for LLM streaming where tokens arrive without newlines between them.
-async fn read_and_send_chunks<R>(
-    mut reader: tokio::io::BufReader<R>,
-    sender: VecSender,
-    finish_flag: std::sync::Arc<AtomicBool>,
-) where
+async fn read_and_send_chunks<R>(mut reader: tokio::io::BufReader<R>, sender: VecSender)
+where
     R: tokio::io::AsyncRead + Unpin,
 {
     let mut buf = [0u8; 1024];
     loop {
-        if finish_flag.load(atomic::Ordering::Relaxed) {
-            break;
-        }
         match reader.read(&mut buf).await {
             Ok(0) => break, // EOF
             Ok(n) => {
@@ -229,24 +188,54 @@ async fn read_and_send_chunks<R>(
     }
 }
 
+/// Sends what a reader has collected so far on the run's channel, at most every
+/// `POLL_DELAY_MS`. Ends once the reader has ended and its last update is sent.
+async fn collect(
+    mut collected: tokio::sync::watch::Receiver<Vec<String>>,
+    on_event: Channel<RunEvent>,
+    event: fn(Vec<String>) -> RunEvent,
+    dedup: bool,
+) {
+    loop {
+        let mut update = collected.borrow_and_update().clone();
+        if dedup {
+            update.dedup();
+        }
+        log::debug!("sending {} items of output", update.len());
+        let _ = on_event.send(event(update));
+        if collected.changed().await.is_err() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(POLL_DELAY_MS)).await;
+    }
+}
+
 /// Stops a running command and everything it started, like the programs in a script's
-/// pipeline. `run_program` makes each command the leader of its own process group, so the
-/// whole group can be signalled at once.
+/// pipeline. `run` makes each command the leader of its own process group, whose ID is the
+/// command's (`group`), so the whole group can be signalled at once.
 ///
-/// They're asked to stop first (SIGTERM), so a script can clean up with `trap`. If the command
-/// is still running after `grace`, the whole group is killed (SIGKILL). Errors are ignored:
-/// they only mean the group has already gone (macOS says EPERM when everything in it has
-/// exited but the command hasn't been waited for yet).
+/// They're asked to stop first (SIGTERM), so a script can clean up with `trap`. If anything in
+/// the group is still running after `grace`, the whole group is killed (SIGKILL). That includes
+/// a program the command started that ignores SIGTERM after the command itself has exited.
+/// Errors are ignored: they only mean the group has already gone (macOS says EPERM when
+/// everything in it has exited but the command hasn't been waited for yet).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-async fn stop_child(child: &mut tokio::process::Child, grace: Duration) {
+async fn stop_child(child: &mut tokio::process::Child, group: u32, grace: Duration) {
     use nix::sys::signal::{killpg, Signal};
     use nix::unistd::Pid;
 
-    // No id means it has already exited and been waited for
-    let Some(id) = child.id() else { return };
-    let group = Pid::from_raw(id as i32);
+    let Ok(group) = i32::try_from(group).map(Pid::from_raw) else {
+        return;
+    };
     let _ = killpg(group, Signal::SIGTERM);
-    if tokio::time::timeout(grace, child.wait()).await.is_err() {
+    let group_gone = async {
+        let _ = child.wait().await;
+        // The command is reaped, so the group ID can't be reused while anything is left in it
+        while killpg(group, None).is_ok() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    if tokio::time::timeout(grace, group_gone).await.is_err() {
         let _ = killpg(group, Signal::SIGKILL);
         let _ = child.wait().await;
     }
@@ -254,29 +243,73 @@ async fn stop_child(child: &mut tokio::process::Child, grace: Duration) {
 
 /// Windows has no process groups, so only the command itself is killed, straight away
 #[cfg(target_os = "windows")]
-async fn stop_child(child: &mut tokio::process::Child, _grace: Duration) {
+async fn stop_child(child: &mut tokio::process::Child, _group: u32, _grace: Duration) {
     let _ = child.kill().await;
 }
 
+/// Starts a run of a command, with `input` as its last argument. It stops the run before it and
+/// returns at once; the output arrives on `on_event`.
 #[tauri::command]
-async fn run_program<R: Runtime>(
+fn run_program<R: Runtime>(
     program: String,
     current_dir: Option<String>,
     arguments: Vec<String>,
     input: String,
     streaming: Option<bool>,
+    on_event: Channel<RunEvent>,
     app_handle: AppHandle<R>,
-) -> Result<(), SerError> {
-    log::debug!("In run_program, streaming={:?}", streaming);
-
-    if let Some(sender) = app_handle
+) {
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let previous = app_handle
         .state::<KillChannel>()
         .kill_sender
         .lock()
-        .await
-        .take()
-    {
+        .expect("kill channel lock poisoned")
+        .replace(stop);
+    if let Some(previous) = previous {
+        let _ = previous.send(());
+    }
+    tauri::async_runtime::spawn(run(
+        program,
+        current_dir,
+        arguments,
+        input,
+        streaming.unwrap_or(false),
+        on_event,
+        stopped,
+    ));
+}
+
+/// Stops the run that's going, and everything its command started
+#[tauri::command]
+fn stop_running<R: Runtime>(app_handle: AppHandle<R>) {
+    let sender = app_handle
+        .state::<KillChannel>()
+        .kill_sender
+        .lock()
+        .expect("kill channel lock poisoned")
+        .take();
+    if let Some(sender) = sender {
         let _ = sender.send(());
+    }
+}
+
+/// One run of `run_program`. It starts nothing if it was stopped before it got going. Otherwise
+/// it streams the command's output on `on_event` and sends `Exit` after all of it. A stop ends
+/// the command and everything it started, and nothing more is sent.
+async fn run(
+    program: String,
+    current_dir: Option<String>,
+    arguments: Vec<String>,
+    input: String,
+    streaming: bool,
+    on_event: Channel<RunEvent>,
+    mut stopped: tokio::sync::oneshot::Receiver<()>,
+) {
+    use tokio::sync::oneshot::error::TryRecvError;
+    if !matches!(stopped.try_recv(), Err(TryRecvError::Empty)) {
+        log::debug!("run of {program} stopped before it started");
+        return;
     }
 
     #[cfg(target_os = "windows")]
@@ -289,15 +322,6 @@ async fn run_program<R: Runtime>(
         log::debug!("|>{cmd}<|");
         command.arg("/C");
         command.raw_arg(&cmd);
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        log::debug!("[DEBUG] Program path: {}", &program);
-        log::debug!(
-            "[DEBUG] Program exists: {}",
-            std::path::Path::new(&program).exists()
-        );
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -333,103 +357,79 @@ async fn run_program<R: Runtime>(
 
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
 
-    log::debug!("[DEBUG] About to spawn child process");
-
-    // Force flush the log before spawn
-    use std::io::Write;
-    let _ = std::io::stderr().flush();
-
     let mut child = match command.spawn() {
-        Ok(child) => {
-            log::debug!("[DEBUG] spawn() succeeded");
-            child
-        }
-        Err(e) => {
-            log::debug!("[DEBUG] spawn() FAILED: {:?}", e);
-            // Emit exit event so frontend knows command finished (even though it failed to start)
-            let _ = app_handle.emit("exit", Some(-1i32));
-            return Err(SerError::SpawnFailed {
-                program: program.clone(),
-                source: e,
-            });
+        Ok(child) => child,
+        Err(source) => {
+            log::debug!("couldn't start {program}: {source:?}");
+            let _ = on_event.send(RunEvent::Error(
+                SerError::SpawnFailed { program, source }.to_string(),
+            ));
+            return;
         }
     };
-    log::debug!("[DEBUG] Child spawned with id: {:?}", child.id());
-    let _ = app_handle.emit("started", child.id());
-    let stdout_pipe = child.stdout.take().expect("Could not take stdout");
-    let stderr_pipe = child.stderr.take().expect("Could not take stderr");
+    let Some(group) = child.id() else {
+        return;
+    };
+    log::debug!("started {program} as {group}");
+    let stdout_pipe = child.stdout.take().expect("stdout is piped");
+    let stderr_pipe = child.stderr.take().expect("stderr is piped");
 
-    let (stdout_tx, stderr_tx) = create_collector(app_handle.clone());
-    let finish_flag = std::sync::Arc::new(AtomicBool::new(false));
-
-    // For stdout: use chunk-based reading for LLM streaming (emits bytes as they arrive),
-    // otherwise use line-based reading (waits for newlines).
-    let finish_flag_clone = finish_flag.clone();
-    if streaming.unwrap_or(false) {
-        let stdout_reader = tokio::io::BufReader::new(stdout_pipe);
+    let (stdout_sender, stdout_collected) = tokio::sync::watch::channel(Vec::new());
+    let (stderr_sender, stderr_collected) = tokio::sync::watch::channel(Vec::new());
+    // Streaming (LLM mode) reads stdout as raw chunks, which arrive without newlines between
+    // tokens. Stderr is always read in lines.
+    let stdout_reader = if streaming {
         tokio::spawn(read_and_send_chunks(
-            stdout_reader,
-            stdout_tx,
-            finish_flag_clone,
-        ));
+            tokio::io::BufReader::new(stdout_pipe),
+            stdout_sender,
+        ))
     } else {
-        let stdout_lines = tokio::io::BufReader::new(stdout_pipe).lines();
         tokio::spawn(read_and_send_lines(
-            stdout_lines,
-            stdout_tx,
-            finish_flag_clone,
-        ));
-    }
-
-    // Stderr always uses line-based reading (error messages are typically line-oriented)
-    let stderr = tokio::io::BufReader::new(stderr_pipe).lines();
-    let finish_flag_clone = finish_flag.clone();
-    tokio::spawn(read_and_send_lines(stderr, stderr_tx, finish_flag_clone));
-
-    log::debug!("[DEBUG] Reader tasks spawned, about to enter select!");
-
-    let (kill_sender, kill_receiver) = tokio::sync::oneshot::channel::<()>();
-    app_handle
-        .state::<KillChannel>()
-        .kill_sender
-        .lock()
-        .await
-        .replace(kill_sender);
+            tokio::io::BufReader::new(stdout_pipe).lines(),
+            stdout_sender,
+        ))
+    };
+    let stderr_reader = tokio::spawn(read_and_send_lines(
+        tokio::io::BufReader::new(stderr_pipe).lines(),
+        stderr_sender,
+    ));
+    let mut readers = [stdout_reader, stderr_reader];
+    let collectors = [
+        tokio::spawn(collect(stdout_collected, on_event.clone(), RunEvent::Stdout, true)),
+        tokio::spawn(collect(stderr_collected, on_event.clone(), RunEvent::Stderr, false)),
+    ];
 
     tokio::select! {
-        exit_status = child.wait() => {
-            log::debug!("[DEBUG] child.wait() completed, exit_status: {:?}", exit_status);
-            match exit_status {
-                Ok(status) => {
-                    log::debug!("[DEBUG] Emitting exit event with code: {:?}", status.code());
-                    let _ = app_handle.emit("exit", status.code());
+        // The command ended. A program it started in the background can keep its output open,
+        // and the run isn't over until that closes too.
+        status = async {
+            let status = child.wait().await;
+            for reader in &mut readers {
+                let _ = reader.await;
+            }
+            status
+        } => {
+            // The readers have ended, so the collectors send their last update and stop
+            for collector in collectors {
+                let _ = collector.await;
+            }
+            let code = match status {
+                Ok(status) => status.code(),
+                Err(error) => {
+                    log::debug!("couldn't wait for {program}: {error:?}");
+                    Some(-1)
                 }
-                Err(e) => {
-                    log::debug!("[DEBUG] child.wait() error: {:?}, emitting exit with code -1", e);
-                    let _ = app_handle.emit("exit", Some(-1i32));
-                }
+            };
+            let _ = on_event.send(RunEvent::Exit(code));
+        }
+        _ = &mut stopped => {
+            log::debug!("stopping {program}");
+            stop_child(&mut child, group, STOP_GRACE).await;
+            // A reader waiting for output that will never come only ends when it's aborted
+            for task in readers.iter().chain(&collectors) {
+                task.abort();
             }
         }
-        _ = kill_receiver => {
-            log::debug!("[DEBUG] kill_receiver triggered, stopping process");
-            finish_flag.store(true, atomic::Ordering::Relaxed);
-            stop_child(&mut child, STOP_GRACE).await;
-        }
-    }
-
-    Ok(())
-}
-
-#[tauri::command]
-async fn stop_running<R: Runtime>(app_handle: AppHandle<R>) {
-    if let Some(sender) = app_handle
-        .state::<KillChannel>()
-        .kill_sender
-        .lock()
-        .await
-        .take()
-    {
-        let _ = sender.send(());
     }
 }
 

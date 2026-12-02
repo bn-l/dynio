@@ -74,6 +74,7 @@ fn run_program_runs_in_the_folder_sent_as_current_dir() {
             "input": out,
             "currentDir": dir.path(),
             "streaming": false,
+            "onEvent": "__CHANNEL__:1",
         }),
     )
     .expect("run_program failed");

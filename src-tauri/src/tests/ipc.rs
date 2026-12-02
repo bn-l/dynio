@@ -17,13 +17,13 @@ async fn stop_running_with_no_active_process() {
     let state = app.state::<KillChannel>();
 
     // Verify no sender initially
-    assert!(state.kill_sender.lock().await.is_none());
+    assert!(state.kill_sender.lock().unwrap().is_none());
 
     // Call stop_running directly with managed state - should be no-op
-    stop_running(app.handle().clone()).await;
+    stop_running(app.handle().clone());
 
     // Still no sender (was None, remains None)
-    assert!(state.kill_sender.lock().await.is_none());
+    assert!(state.kill_sender.lock().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -33,13 +33,13 @@ async fn stop_running_sends_kill_signal() {
 
     // Set up a kill channel
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    state.kill_sender.lock().await.replace(tx);
+    state.kill_sender.lock().unwrap().replace(tx);
 
     // Call stop_running
-    stop_running(app.handle().clone()).await;
+    stop_running(app.handle().clone());
 
     // Sender should have been taken
-    assert!(state.kill_sender.lock().await.is_none());
+    assert!(state.kill_sender.lock().unwrap().is_none());
 
     // Receiver should have received the signal
     assert!(rx.await.is_ok());
@@ -52,14 +52,14 @@ async fn stop_running_clears_sender_after_use() {
 
     // Set up a kill channel
     let (tx, _rx) = tokio::sync::oneshot::channel::<()>();
-    state.kill_sender.lock().await.replace(tx);
+    state.kill_sender.lock().unwrap().replace(tx);
 
     // Call stop_running twice
-    stop_running(app.handle().clone()).await;
-    stop_running(app.handle().clone()).await; // Should be no-op
+    stop_running(app.handle().clone());
+    stop_running(app.handle().clone()); // Should be no-op
 
     // Sender should remain None
-    assert!(state.kill_sender.lock().await.is_none());
+    assert!(state.kill_sender.lock().unwrap().is_none());
 }
 
 // Section 21: open_tray/close_tray with managed state

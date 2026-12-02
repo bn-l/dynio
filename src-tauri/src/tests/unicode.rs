@@ -79,9 +79,8 @@ mod stdout_unicode {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -97,9 +96,8 @@ mod stdout_unicode {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -115,9 +113,8 @@ mod stdout_unicode {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -133,9 +130,8 @@ mod stdout_unicode {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -151,9 +147,8 @@ mod stdout_unicode {
         let reader = BufReader::new(cursor);
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_chunks(reader, tx, finish_flag).await;
+        read_and_send_chunks(reader, tx).await;
 
         let result = rx.borrow().clone();
         let joined: String = result.join("");
@@ -169,9 +164,8 @@ mod stdout_unicode {
         let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
-        let finish_flag = Arc::new(AtomicBool::new(false));
 
-        read_and_send_lines(lines, tx, finish_flag).await;
+        read_and_send_lines(lines, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 1);
