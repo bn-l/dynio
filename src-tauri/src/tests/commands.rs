@@ -72,7 +72,3 @@ async fn handles_paths_with_spaces() {
 
 // Spawn detached tests
 
-#[test]
-fn detached_timeout_is_10_minutes() {
-    assert_eq!(DETACHED_TIMEOUT_SECS, 10 * 60);
-}

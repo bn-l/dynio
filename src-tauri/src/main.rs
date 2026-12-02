@@ -285,6 +285,40 @@ async fn stop_child(child: &mut tokio::process::Child, _group: u32, _grace: Dura
     let _ = child.kill().await;
 }
 
+/// A command for `program` with what every command dynio starts needs: the folders of a shell's
+/// PATH (macOS/Linux), no console window (Windows), and no stdin. dynio's own stdin is the
+/// terminal under `just dev`, and a command reading it would hang.
+fn base_command(program: &str) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    command.env(
+        "PATH",
+        command_path(
+            &std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".to_string()),
+            &std::env::var("HOME").unwrap_or_default(),
+        ),
+    );
+    #[cfg(target_os = "windows")]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command.stdin(Stdio::null());
+    command
+}
+
+/// The PATH commands get: where CLI tools are usually installed, then dynio's own PATH. GUI apps
+/// on macOS don't get the user's shell PATH, so without these Homebrew's tools aren't found.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn command_path(path: &str, home: &str) -> String {
+    let extra_paths = [
+        "/opt/homebrew/bin", // Apple Silicon Homebrew
+        "/opt/homebrew/sbin",
+        "/usr/local/bin", // Intel Homebrew / manual installs
+        "/usr/local/sbin",
+        &format!("{home}/.local/bin"),
+        &format!("{home}/bin"),
+    ];
+    format!("{}:{path}", extra_paths.join(":"))
+}
+
 /// Starts a run of a command, with `input` as its last argument. It stops the run before it and
 /// returns at once; the output arrives on `on_event`.
 #[tauri::command]
@@ -351,11 +385,10 @@ async fn run(
     }
 
     #[cfg(target_os = "windows")]
-    let mut command = tokio::process::Command::new("cmd");
+    let mut command = base_command("cmd");
 
     #[cfg(target_os = "windows")]
     {
-        command.creation_flags(CREATE_NO_WINDOW);
         let cmd = build_windows_command(&program, &arguments, &input);
         log::debug!("|>{cmd}<|");
         command.arg("/C");
@@ -363,7 +396,7 @@ async fn run(
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let mut command = tokio::process::Command::new(&program);
+    let mut command = base_command(&program);
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -371,33 +404,13 @@ async fn run(
         command.arg(input);
         // Its own process group, so stopping it stops everything it started too (`stop_child`)
         command.process_group(0);
-
-        // GUI apps on macOS don't inherit the user's shell PATH, so we need to set it explicitly
-        // to include common locations where CLI tools are installed
-        let home = std::env::var("HOME").unwrap_or_default();
-        let extra_paths = [
-            "/opt/homebrew/bin", // Apple Silicon Homebrew
-            "/opt/homebrew/sbin",
-            "/usr/local/bin", // Intel Homebrew / manual installs
-            "/usr/local/sbin",
-            &format!("{}/.local/bin", home), // User local bin
-            &format!("{}/bin", home),        // User bin
-        ];
-        let system_path =
-            std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin:/usr/sbin:/sbin".to_string());
-        let full_path = format!("{}:{}", extra_paths.join(":"), system_path);
-        command.env("PATH", full_path);
     }
 
     if let Some(ref dir) = current_dir {
         command.current_dir(std::path::Path::new(dir));
     }
 
-    // Not dynio's own stdin: under `just dev` that's the terminal, and a command reading it hangs
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -1285,54 +1298,52 @@ async fn trim_path(path: String) -> Result<String, SerError> {
     Ok(parent_str.to_string())
 }
 
-static ACTIVE_DETACHED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The most programs command actions can have running at once
 const MAX_DETACHED: usize = 50;
-const DETACHED_TIMEOUT_SECS: u64 = 10 * 60; // 10 minutes
 
+/// Room for the programs command actions start (`spawn_detached`), one permit each
+struct DetachedSlots(std::sync::Arc<tokio::sync::Semaphore>);
+
+impl Default for DetachedSlots {
+    fn default() -> Self {
+        Self(std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_DETACHED)))
+    }
+}
+
+/// Starts a program for a command action and leaves it running, however long that is
 #[tauri::command]
-async fn spawn_detached(
+async fn spawn_detached<R: Runtime>(
     program: String,
     arguments: Vec<String>,
     current_dir: Option<String>,
+    app_handle: AppHandle<R>,
 ) -> Result<(), String> {
-    use std::sync::atomic::Ordering;
+    // The permit is given back when it's dropped: when the program exits, or straight away if
+    // it can't be started
+    let slot = app_handle
+        .state::<DetachedSlots>()
+        .0
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| format!("Too many background processes ({MAX_DETACHED}/{MAX_DETACHED})"))?;
 
-    let current = ACTIVE_DETACHED.load(Ordering::Relaxed);
-    if current >= MAX_DETACHED {
-        return Err(format!(
-            "Too many background processes ({}/{})",
-            current, MAX_DETACHED
-        ));
-    }
-
-    let mut cmd = tokio::process::Command::new(&program);
-
-    cmd.args(&arguments)
-        .stdin(Stdio::null())
+    let mut command = base_command(&program);
+    command
+        .args(&arguments)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-
     if let Some(dir) = current_dir {
-        cmd.current_dir(dir);
+        command.current_dir(dir);
     }
-
-    let mut child = cmd
+    let mut child = command
         .spawn()
         .map_err(|e| format!("Failed to spawn {}: {}", program, e))?;
 
-    ACTIVE_DETACHED.fetch_add(1, Ordering::Relaxed);
-
+    // Waiting reaps the program when it exits
     tokio::spawn(async move {
-        let timeout = Duration::from_secs(DETACHED_TIMEOUT_SECS);
-        match tokio::time::timeout(timeout, child.wait()).await {
-            Ok(_) => {}
-            Err(_) => {
-                let _ = child.kill().await;
-            }
-        }
-        ACTIVE_DETACHED.fetch_sub(1, Ordering::Relaxed);
+        let _ = child.wait().await;
+        drop(slot);
     });
-
     Ok(())
 }
 
@@ -1414,6 +1425,7 @@ fn main() {
 
     builder
         .manage(KillChannel::default())
+        .manage(DetachedSlots::default())
         .manage(Mutex::new(TrayState::default()))
         .manage(std::sync::Mutex::new(WindowDragState::default()))
         .manage(std::sync::Mutex::new(WindowPlacementStore::default()))

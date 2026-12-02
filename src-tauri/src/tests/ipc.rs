@@ -84,28 +84,3 @@ async fn get_config_dir_command_works() {
     assert!(result.unwrap().contains("dynio"));
 }
 
-// Spawn detached tests with state
-
-#[tokio::test]
-async fn spawn_detached_respects_max_limit() {
-    use std::sync::atomic::Ordering;
-
-    // Get current count
-    let initial = ACTIVE_DETACHED.load(Ordering::Relaxed);
-
-    // Temporarily set count to max
-    ACTIVE_DETACHED.store(MAX_DETACHED, Ordering::Relaxed);
-
-    // Try to spawn - should fail
-    let result = spawn_detached(
-        "echo".to_string(),
-        vec!["test".to_string()],
-        None,
-    ).await;
-
-    assert!(result.is_err());
-    assert!(result.unwrap_err().contains("Too many background processes"));
-
-    // Restore
-    ACTIVE_DETACHED.store(initial, Ordering::Relaxed);
-}

@@ -1,5 +1,27 @@
 # Devlog
 
+## 2026-12-03: Command actions without a shell PATH, killed after 10 minutes
+
+**Symptoms** (found in review):
+- **Homebrew programs weren't found.** With dynio opened from Finder, a Homebrew program named in an `activateAction: command` wasn't found, though the same name worked as a command.
+- **Long-running actions were killed.** A program launched by an action (a video player, say) was killed after 10 minutes.
+- **Flaky tests.** The tests failed now and then when they ran alongside each other.
+
+**Root causes**:
+- `spawn_detached` didn't get the PATH that `run_program` builds.
+- It wrapped the program's wait in a 10-minute timeout that killed it.
+- Its limit of 50 was a global counter, read and then raised in two steps. Tests set that counter to its maximum while other tests ran.
+
+**Fix**:
+- **`base_command`.** Both commands build their process with it. On macOS/Linux it adds the shell PATH folders (`command_path`: Homebrew, `/usr/local`, `~/.local/bin`, `~/bin`, then dynio's PATH). On Windows it sets `CREATE_NO_WINDOW`. In both cases stdin is `/dev/null`.
+- **The limit is a tokio `Semaphore` in managed state (`DetachedSlots`).** `try_acquire_owned` checks and takes a slot in one step. The permit moves into the task that waits for the program, so it's given back when the program exits, or straight away if it can't start.
+- **No time limit.**
+
+**Tests**:
+- `ipc_contract.rs`: an action's program sees `/opt/homebrew/bin` first on its PATH. This failed on the old code, where it got dynio's own PATH.
+- `tests/detached.rs` (replacing the counter tests in `race_conditions.rs`, `ipc.rs` and `commands.rs`): the PATH order, refusing when every slot is taken, giving the slot back after a failed start and after the program exits, and five programs started at once on four threads staying within the limit.
+- **Deleted:** `detached_timeout_is_10_minutes`, which asserted the bug.
+
 ## 2026-12-03: Activation acted on the wrong text
 
 **Symptoms** (found in review):

@@ -18,6 +18,7 @@ use tauri::webview::InvokeRequest;
 fn invoke(cmd: &str, args: serde_json::Value) -> Result<InvokeResponseBody, serde_json::Value> {
     let app = mock_builder()
         .manage(KillChannel::default())
+        .manage(DetachedSlots::default())
         .invoke_handler(tauri::generate_handler![run_program, spawn_detached])
         .build(mock_context(noop_assets()))
         .expect("failed to build the app");
@@ -97,4 +98,23 @@ fn spawn_detached_runs_in_the_folder_sent_as_current_dir() {
     .expect("spawn_detached failed");
 
     assert_eq!(PathBuf::from(read_when_written(&out)), physical(dir.path()));
+}
+
+/// A command action gets the same PATH as a command, so a Homebrew program can be named
+/// without its folder when dynio is opened from Finder (a GUI app's PATH has no Homebrew)
+#[test]
+fn spawn_detached_gives_the_program_the_folders_of_a_shell_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("path");
+    invoke(
+        "spawn_detached",
+        json!({
+            "program": "sh",
+            "arguments": ["-c", "echo \"$PATH\" > \"$0\"", out],
+        }),
+    )
+    .expect("spawn_detached failed");
+
+    let path = read_when_written(&out);
+    assert!(path.starts_with("/opt/homebrew/bin:"), "PATH was {path}");
 }
