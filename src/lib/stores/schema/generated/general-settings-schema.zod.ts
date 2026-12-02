@@ -55,8 +55,9 @@ export default z
       .default(false),
     maxWindowWidth: z
       .number()
+      .gte(400)
       .describe(
-        "Max window width in physical pixels. All other dimensions derive from width.",
+        "Max window width in physical pixels. All other dimensions derive from width. Narrower than 400 doesn't make a usable window.",
       )
       .default(1300),
     reshowInCenter: z

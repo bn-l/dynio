@@ -52,8 +52,10 @@ export type GeneralSettings = {
      */
     runAtStartup?: boolean;
     /**
-     * Max window width in physical pixels. All other dimensions derive from width.
+     * Max window width in physical pixels. All other dimensions derive from width. Narrower
+     * than 400 doesn't make a usable window.
      * @default 1300
+     * @minimum 400
      */
     maxWindowWidth?: number;
     /**

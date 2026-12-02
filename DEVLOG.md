@@ -1,5 +1,51 @@
 # Devlog
 
+## 2026-12-03: A mistake in the settings crashed dynio at launch, or left it with no commands
+
+**Symptoms** (found in review):
+- **Crash at launch, before anything showed.** Any of these did it:
+  - `darkMode: yes`, or any bad value in a key only the frontend uses;
+  - a typo in `globalShortcut`;
+  - a shortcut another app already held (on Windows);
+  - a settings file that wasn't valid YAML.
+- **No commands at all.** With the backend fixed, the frontend still threw on invalid settings, an unknown `defaultCommand` or an unreadable config file, before installing any config.
+- **No window.** `maxWindowWidth: 0` (or negative) made a window with no size.
+
+**Root causes**:
+- **Backend.**
+  - The Rust `GeneralSettings` parsed every key in the file, frontend-only ones included (`DarkMode` had its own strict deserializer).
+  - Startup called `get_general_settings().expect(..)`, `shortcut.parse().expect(..)` and `register(shortcut)?`, and Tauri panics on a setup error.
+- **Frontend.** `loadValidateAndInitConfigStores` parsed the command config, then the settings, then checked `defaultCommand`, throwing at the first problem. The stores were only set at the end.
+- **No width check** anywhere.
+
+**Fix**:
+- **Backend.**
+  - `GeneralSettings` only has the six settings the backend uses, with one `Default` and `#[serde(default)]`. Other keys are ignored, as serde does by default.
+  - `load_general_settings(dir)` logs a read or parse error and uses the defaults.
+  - `usable_window_width` replaces a width that isn't a number with 1300, and anything under 400 with 400.
+  - `parse_shortcut` falls back to the platform's default, and a failed registration is logged.
+  - `setup_default_files(dir)` and `config_dir_for(xdg, home)` take their folder, so tests no longer change `XDG_CONFIG_HOME` for the whole test process. An empty `XDG_CONFIG_HOME` now counts as unset, per the XDG spec.
+- **Frontend.**
+  - The command config and the settings each fall back on their own: no commands, or the default settings. Each mistake is reported in the error list.
+  - An unknown `defaultCommand` is reported and the first command used.
+  - An unreadable config file is reported and the default settings used.
+  - The schema has `maxWindowWidth` `@minimum 400`, so a too-small width is reported. Like any invalid setting, it means the default settings are used until it's fixed.
+
+**Tests**:
+- **Rust `settings.rs`** (rewritten around the six settings):
+  - A bad value in a frontend-only key doesn't stop the backend. This failed on the old code with "darkMode: unknown variant `yes`", the crash itself.
+  - The four tests that asserted a bad `darkMode`/`inputFontSize` makes the file fail are now one test that it doesn't.
+  - Broken YAML, a wrong type or a missing file give the defaults.
+  - The width is replaced when unusable.
+  - The defaults are written once and load.
+  - A shortcut typo gives the platform default, and both default shortcuts parse.
+- **Deleted:** `general_settings_features.rs`. It repeated `settings.rs` and included `invalid_shortcut_panics_on_startup`, which asserted the crash.
+- **`config.rs`:** the two `XDG_CONFIG_HOME` tests that changed the environment are replaced by three calls to `config_dir_for`.
+- **Frontend `config-file-utils.test.ts`:**
+  - The five tests that asserted a throw (invalid YAML, a failed validation, an unknown `defaultCommand`, invalid settings, and the stack trace in the thrown error) now assert the error is reported and usable config installed. The stack-trace test was removed, since nothing is thrown.
+  - The three invalid-theme tests now assert the default theme is used.
+  - New: invalid settings still load the commands (also with `darkMode: yes`); unreadable files; a too-narrow width.
+
 ## 2026-12-03: The tray size lock could freeze the app, and a late open could undo a close
 
 **Symptoms** (found in review, not seen):

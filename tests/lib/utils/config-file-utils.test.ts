@@ -17,6 +17,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 // Import after mocking
 import { loadValidateAndInitConfigStores } from '../../../src/lib/utils/config-file-utils';
+import generalSettingsZod from '../../../src/lib/stores/schema/generated/general-settings-schema.zod';
 
 describe('Config Loading (config-file-utils.ts)', () => {
     beforeEach(() => {
@@ -104,24 +105,25 @@ reshowInCenter: true
     });
 
     describe('invalid YAML handling', () => {
-        it('invalid YAML syntax adds error to store and throws', async () => {
+        // A mistake in one file used to throw before anything was installed, leaving no commands
+        it('a command config that isn\'t YAML is reported, and the settings still load', async () => {
             mockInvoke.mockResolvedValue({
                 cmd_config: `
 test-cmd:
   command: echo
     invalid: indentation
 `,
-                settings: ``,
+                settings: `reshowInCenter: true`,
             });
 
-            await expect(loadValidateAndInitConfigStores()).rejects.toThrow();
+            await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
 
-            const errorList = get(errors);
-            expect(errorList.length).toBeGreaterThan(0);
-            expect(errorList[0].message).toContain('Error parsing');
+            expect(get(errors)[0].message).toContain('Error parsing command config');
+            expect(get(cmdConfig)).toEqual({});
+            expect(get(settings).reshowInCenter).toBe(true);
         });
 
-        it('Zod validation failure adds error to store and throws', async () => {
+        it('a command config that fails validation is reported and installs no commands', async () => {
             mockInvoke.mockResolvedValue({
                 cmd_config: `
 test-cmd:
@@ -130,10 +132,10 @@ test-cmd:
                 settings: ``,
             });
 
-            await expect(loadValidateAndInitConfigStores()).rejects.toThrow();
+            await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
 
-            const errorList = get(errors);
-            expect(errorList.length).toBeGreaterThan(0);
+            expect(get(errors).length).toBeGreaterThan(0);
+            expect(get(cmdConfig)).toEqual({});
         });
     });
 
@@ -280,7 +282,7 @@ defaultCommand: cmd-two
             expect(get(currentCmd)).toBe('cmd-two');
         });
 
-        it('throws error when defaultCommand not found in config', async () => {
+        it('reports a defaultCommand that isn\'t in the config, and uses the first command', async () => {
             mockInvoke.mockResolvedValue({
                 cmd_config: `
 cmd-one:
@@ -295,9 +297,10 @@ defaultCommand: nonexistent-cmd
 `,
             });
 
-            await expect(loadValidateAndInitConfigStores()).rejects.toThrow(
-                /not found in the command config/
-            );
+            await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
+
+            expect(get(errors)[0].message).toMatch(/not found in the command config/);
+            expect(get(currentCmd)).toBe('cmd-one');
         });
 
         it('falls back to hotkey #1 when defaultCommand not set', async () => {
@@ -504,21 +507,6 @@ cmd-three:
     });
 
     describe('error messages', () => {
-        it('error contains stack trace in thrown error', async () => {
-            mockInvoke.mockResolvedValue({
-                cmd_config: `
-test-cmd:
-  command: 123
-`,
-                settings: ``,
-            });
-
-            try {
-                await loadValidateAndInitConfigStores();
-            } catch (err) {
-                expect(String(err)).toContain('Stacktrace');
-            }
-        });
 
         it('error added to store has "js" type', async () => {
             mockInvoke.mockResolvedValue({
@@ -526,11 +514,7 @@ test-cmd:
                 settings: ``,
             });
 
-            try {
-                await loadValidateAndInitConfigStores();
-            } catch {
-                // Expected to throw
-            }
+            await loadValidateAndInitConfigStores();
 
             const errorList = get(errors);
             expect(errorList.length).toBeGreaterThan(0);
@@ -539,7 +523,11 @@ test-cmd:
     });
 
     describe('settings validation', () => {
-        it('invalid settings YAML adds error and throws', async () => {
+        // Invalid settings used to throw before the commands were installed, leaving none
+        it.each([
+            ['a font size that isn\'t a number', 'inputFontSize: "not a number"'],
+            ['darkMode: yes', 'darkMode: yes'],
+        ])('reports invalid settings (%s), uses the default settings, and still loads the commands', async (_, settingsYaml) => {
             mockInvoke.mockResolvedValue({
                 cmd_config: `
 test-cmd:
@@ -549,31 +537,34 @@ test-cmd:
     displayOptions: {}
     activationOptions: {}
 `,
-                settings: `
-invalid:
-  yaml:
-    syntax:
-`,
+                settings: settingsYaml,
             });
 
-            // This might pass YAML parsing but fail Zod validation
-            // or if valid YAML but invalid schema
-            // Let's test with invalid types
-            mockInvoke.mockResolvedValue({
-                cmd_config: `
-test-cmd:
-  command: echo
-  modeConfig:
-    mode: list
-    displayOptions: {}
-    activationOptions: {}
-`,
-                settings: `
-inputFontSize: "not a number"
-`,
-            });
+            await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
 
-            await expect(loadValidateAndInitConfigStores()).rejects.toThrow();
+            expect(get(errors)[0].message).toContain('Error parsing general settings');
+            expect(Object.keys(get(cmdConfig))).toEqual(['test-cmd']);
+            expect(get(settings)).toEqual({ ...generalSettingsZod.parse({}), defaultCommand: 'test-cmd' });
+            expect(get(currentCmd)).toBe('test-cmd');
+        });
+
+        it('reports a maxWindowWidth too narrow for a usable window', async () => {
+            mockInvoke.mockResolvedValue({ cmd_config: ``, settings: `maxWindowWidth: 0` });
+
+            await loadValidateAndInitConfigStores();
+
+            expect(get(errors).some(error => error.message.includes('maxWindowWidth'))).toBe(true);
+            expect(get(settings).maxWindowWidth).toBe(1300);
+        });
+
+        it('reports config files that can\'t be read, and still installs default settings', async () => {
+            mockInvoke.mockRejectedValue('No such file or directory (os error 2)');
+
+            await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
+
+            expect(get(errors)[0].message).toContain('No such file or directory');
+            expect(get(cmdConfig)).toEqual({});
+            expect(get(settings)).toEqual(generalSettingsZod.parse({}));
         });
 
         describe('themes', () => {
@@ -609,7 +600,7 @@ lightTheme: dusty-peach-inverted
                 expect(get(settings).darkTheme).toBe('dark-peach');
             });
 
-            it('rejects a misspelt light theme and names the setting in the error', async () => {
+            it('reports a misspelt light theme, naming the setting, and uses the default theme', async () => {
                 mockInvoke.mockResolvedValue({
                     cmd_config: cmdConfigYaml,
                     settings: `
@@ -617,12 +608,13 @@ lightTheme: dusty-peach-invert
 `,
                 });
 
-                await expect(loadValidateAndInitConfigStores()).rejects.toThrow(/lightTheme/);
+                await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
                 expect(get(errors).some(error => error.message.includes('lightTheme'))).toBe(true);
+                expect(get(settings).lightTheme).toBe('dusty-peach');
             });
 
             // A light theme can't be used in dark mode, or the other way round
-            it('rejects a light theme set as the dark theme', async () => {
+            it('reports a light theme set as the dark theme, and uses the default dark theme', async () => {
                 mockInvoke.mockResolvedValue({
                     cmd_config: cmdConfigYaml,
                     settings: `
@@ -630,10 +622,12 @@ darkTheme: dusty-peach
 `,
                 });
 
-                await expect(loadValidateAndInitConfigStores()).rejects.toThrow(/darkTheme/);
+                await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
+                expect(get(errors).some(error => error.message.includes('darkTheme'))).toBe(true);
+                expect(get(settings).darkTheme).toBe('dark-peach');
             });
 
-            it('rejects the dark theme set as the light theme', async () => {
+            it('reports the dark theme set as the light theme, and uses the default light theme', async () => {
                 mockInvoke.mockResolvedValue({
                     cmd_config: cmdConfigYaml,
                     settings: `
@@ -641,7 +635,9 @@ lightTheme: dark-peach
 `,
                 });
 
-                await expect(loadValidateAndInitConfigStores()).rejects.toThrow(/lightTheme/);
+                await expect(loadValidateAndInitConfigStores()).resolves.toBeUndefined();
+                expect(get(errors).some(error => error.message.includes('lightTheme'))).toBe(true);
+                expect(get(settings).lightTheme).toBe('dusty-peach');
             });
         });
     });
