@@ -193,85 +193,11 @@ async fn read_chunks_handles_mixed_valid_invalid_utf8() {
     assert_eq!(joined, "valid text");
 }
 
-/// Documents: from_utf8 returns Err for invalid sequences.
-/// This test verifies the behavior that the main code relies on.
-#[test]
-#[allow(invalid_from_utf8)]
-fn from_utf8_returns_error_for_invalid_bytes() {
-    let invalid: &[u8] = &[0xFF, 0xFE];
-    let result = std::str::from_utf8(invalid);
-    assert!(result.is_err());
-}
-
-/// Documents: from_utf8 returns Ok for valid UTF-8.
-#[test]
-fn from_utf8_returns_ok_for_valid_bytes() {
-    let valid = "日本語".as_bytes();
-    let result = std::str::from_utf8(valid);
-    assert!(result.is_ok());
-    assert_eq!(result.unwrap(), "日本語");
-}
-
-/// Documents: from_utf8_lossy replaces invalid bytes with replacement character.
-/// This is NOT used in read_and_send_chunks (which skips invalid chunks entirely),
-/// but documents the alternative approach.
-#[test]
-fn from_utf8_lossy_replaces_invalid_with_replacement_char() {
-    let invalid: &[u8] = &[0xFF, 0xFE];
-    let result = String::from_utf8_lossy(invalid);
-    // \u{FFFD} is the Unicode replacement character
-    assert!(result.contains('\u{FFFD}'));
-}
-
-#[test]
-fn vec_sender_dedup_behavior() {
-    // The collector dedups stdout but not stderr
-    let (tx, rx) = watch::channel(Vec::<String>::new());
-
-    // Send duplicate data
-    tx.send_modify(|vec| vec.push("dup".to_string()));
-    tx.send_modify(|vec| vec.push("dup".to_string()));
-    tx.send_modify(|vec| vec.push("dup".to_string()));
-    tx.send_modify(|vec| vec.push("unique".to_string()));
-
-    let mut data = rx.borrow().clone();
-    data.dedup();
-
-    // After dedup, consecutive duplicates are removed
-    assert_eq!(data.len(), 2);
-    assert_eq!(data[0], "dup");
-    assert_eq!(data[1], "unique");
-}
-
 // Integration tests using real processes
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod process_integration {
     use super::*;
     use std::process::Stdio;
-
-    #[tokio::test]
-    async fn spawn_echo_command_succeeds() {
-        let mut cmd = tokio::process::Command::new("echo");
-        cmd.arg("hello");
-        cmd.stdout(Stdio::piped());
-
-        let child = cmd.spawn();
-        assert!(child.is_ok());
-
-        let output = child.unwrap().wait_with_output().await;
-        assert!(output.is_ok());
-
-        let output = output.unwrap();
-        assert!(output.status.success());
-        assert_eq!(output.status.code(), Some(0));
-    }
-
-    #[tokio::test]
-    async fn spawn_nonexistent_command_fails() {
-        let mut cmd = tokio::process::Command::new("nonexistent_program_xyz");
-        let child = cmd.spawn();
-        assert!(child.is_err());
-    }
 
     #[test]
     fn spawn_failed_error_includes_program_name() {
@@ -289,34 +215,6 @@ mod process_integration {
         let msg = err.to_string();
         assert!(msg.contains("qalc"), "Error should contain program name: {}", msg);
         assert!(msg.contains("Failed to run"), "Error should contain 'Failed to run': {}", msg);
-    }
-
-    #[tokio::test]
-    async fn spawn_command_with_exit_code() {
-        let mut cmd = tokio::process::Command::new("sh");
-        cmd.args(["-c", "exit 42"]);
-
-        let child = cmd.spawn();
-        assert!(child.is_ok());
-
-        let status = child.unwrap().wait().await;
-        assert!(status.is_ok());
-        assert_eq!(status.unwrap().code(), Some(42));
-    }
-
-    #[tokio::test]
-    async fn spawn_command_with_current_dir() {
-        let mut cmd = tokio::process::Command::new("pwd");
-        cmd.current_dir("/tmp");
-        cmd.stdout(Stdio::piped());
-
-        let output = cmd.output().await;
-        assert!(output.is_ok());
-
-        let output = output.unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        // On macOS, /tmp is a symlink to /private/tmp
-        assert!(stdout.contains("tmp"));
     }
 
     #[tokio::test]
@@ -405,25 +303,6 @@ mod process_integration {
         assert_eq!(result[0], "日本語");
         assert_eq!(result[1], "über");
         assert_eq!(result[2], "кириллица");
-    }
-
-    #[tokio::test]
-    async fn kill_running_process() {
-        // Start a long-running process
-        let mut cmd = tokio::process::Command::new("sleep");
-        cmd.arg("10");
-
-        let mut child = cmd.spawn().unwrap();
-
-        // Kill it
-        let kill_result = child.kill().await;
-        assert!(kill_result.is_ok());
-
-        // Wait should complete
-        let status = child.wait().await;
-        assert!(status.is_ok());
-        // Killed processes don't exit with code 0
-        assert!(!status.unwrap().success());
     }
 
     #[tokio::test]

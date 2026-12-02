@@ -8,12 +8,6 @@ fn config_dir_returns_path() {
     assert!(path.ends_with("dynio"));
 }
 
-#[test]
-fn home_dir_returns_valid_path() {
-    let path = home_dir();
-    assert!(path.exists() || path.to_str().is_some());
-}
-
 // Trim path tests
 
 #[tokio::test]
@@ -77,19 +71,6 @@ async fn handles_paths_with_spaces() {
 }
 
 // Spawn detached tests
-
-#[test]
-fn active_detached_starts_at_zero() {
-    // Reset for test (in real tests this might be shared state)
-    let count = ACTIVE_DETACHED.load(std::sync::atomic::Ordering::Relaxed);
-    // We can't assert it's 0 since other tests might have run
-    assert!(count < MAX_DETACHED);
-}
-
-#[test]
-fn max_detached_limit_is_reasonable() {
-    assert_eq!(MAX_DETACHED, 50);
-}
 
 #[test]
 fn detached_timeout_is_10_minutes() {

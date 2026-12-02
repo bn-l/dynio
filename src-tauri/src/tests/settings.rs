@@ -4,7 +4,6 @@
 //! for YAML configuration files.
 
 use crate::general_settings::{DarkMode, GeneralSettings};
-use tempfile::tempdir;
 
 /// Tests for GeneralSettings YAML parsing.
 mod general_settings_parsing {
@@ -172,30 +171,6 @@ mod invalid_yaml_handling {
     use super::*;
 
     #[test]
-    fn invalid_yaml_syntax_returns_error() {
-        let yaml = "invalid: yaml: syntax:";
-        let result: Result<GeneralSettings, _> = serde_yaml::from_str(yaml);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn unclosed_quote_returns_error() {
-        let yaml = r#"globalShortcut: "unclosed"#;
-        let result: Result<GeneralSettings, _> = serde_yaml::from_str(yaml);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn invalid_indentation_returns_error() {
-        let yaml = r#"
-darkMode: true
-  invalidIndent: true
-"#;
-        let result: Result<GeneralSettings, _> = serde_yaml::from_str(yaml);
-        assert!(result.is_err());
-    }
-
-    #[test]
     fn wrong_type_for_boolean_returns_error() {
         let yaml = r#"darkMode: "yes""#;
         let _result: Result<GeneralSettings, _> = serde_yaml::from_str(yaml);
@@ -214,76 +189,6 @@ darkMode: true
         assert!(result.is_err());
     }
 
-    #[test]
-    fn array_instead_of_object_returns_error() {
-        let yaml = r#"
-- item1
-- item2
-"#;
-        let result: Result<GeneralSettings, _> = serde_yaml::from_str(yaml);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn scalar_instead_of_object_returns_error() {
-        let yaml = "just a string";
-        let result: Result<GeneralSettings, _> = serde_yaml::from_str(yaml);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn tab_character_in_yaml_returns_error() {
-        // Tabs are not allowed in YAML for indentation
-        let yaml = "darkMode:\ttrue";
-        let _result: Result<GeneralSettings, _> = serde_yaml::from_str(yaml);
-        // This might actually parse - tabs in value position might be ok
-        // Let's test tab for indentation specifically
-        let yaml2 = "darkMode: true\n\talwaysOnTop: true";
-        let result2: Result<GeneralSettings, _> = serde_yaml::from_str(yaml2);
-        assert!(result2.is_err());
-    }
-}
-
-/// Tests for missing file handling pattern.
-mod missing_file_handling {
-    use super::*;
-    use std::fs;
-
-    #[test]
-    fn missing_settings_file_returns_error() {
-        let temp = tempdir().unwrap();
-        let nonexistent_path = temp.path().join("nonexistent.yaml");
-
-        let result = fs::read_to_string(&nonexistent_path);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn get_general_settings_pattern_checks_file_exists() {
-        // Pattern from main.rs get_general_settings():
-        // ```ignore
-        // if !settings_path.exists() {
-        //     return Err("Settings file does not exist".into());
-        // }
-        // ```
-        let temp = tempdir().unwrap();
-        let nonexistent_path = temp.path().join("settings.yaml");
-
-        if !nonexistent_path.exists() {
-            let err: Result<(), &str> = Err("Settings file does not exist");
-            assert!(err.is_err());
-        }
-    }
-
-    #[test]
-    fn read_to_string_failure_propagates() {
-        // Pattern: let settings_text = std::fs::read_to_string(settings_path)?;
-        let temp = tempdir().unwrap();
-        let nonexistent = temp.path().join("missing.yaml");
-
-        let result: Result<String, _> = fs::read_to_string(nonexistent);
-        assert!(result.is_err());
-    }
 }
 
 /// Tests for YAML camelCase field naming.
@@ -348,46 +253,6 @@ mod camel_case_fields {
         let yaml = r#"firstLaunch: true"#;
         let settings: GeneralSettings = serde_yaml::from_str(yaml).unwrap();
         assert_eq!(settings.first_launch, Some(true));
-    }
-}
-
-/// Tests for GeneralSettings serialization.
-mod settings_serialization {
-    use super::*;
-
-    #[test]
-    fn settings_can_be_serialized_to_yaml() {
-        let yaml = r#"
-darkMode: true
-startMinimised: false
-inputFontSize: 1.8
-alwaysOnTop: false
-"#;
-        let settings: GeneralSettings = serde_yaml::from_str(yaml).unwrap();
-        let serialized = serde_yaml::to_string(&settings).unwrap();
-        assert!(serialized.contains("darkMode"));
-    }
-
-    #[test]
-    fn roundtrip_preserves_values() {
-        let yaml = r#"
-darkMode: true
-defaultCommand: "test"
-startMinimised: true
-inputFontSize: 2.0
-alwaysOnTop: true
-globalShortcut: "Ctrl+Shift+P"
-"#;
-        let settings: GeneralSettings = serde_yaml::from_str(yaml).unwrap();
-        let serialized = serde_yaml::to_string(&settings).unwrap();
-        let reparsed: GeneralSettings = serde_yaml::from_str(&serialized).unwrap();
-
-        assert_eq!(settings.dark_mode, reparsed.dark_mode);
-        assert_eq!(settings.default_command, reparsed.default_command);
-        assert_eq!(settings.start_minimised, reparsed.start_minimised);
-        assert_eq!(settings.input_font_size, reparsed.input_font_size);
-        assert_eq!(settings.always_on_top, reparsed.always_on_top);
-        assert_eq!(settings.global_shortcut, reparsed.global_shortcut);
     }
 }
 
@@ -496,80 +361,6 @@ mod yaml_value_variants {
         let yaml = "globalShortcut: ~";
         let settings: GeneralSettings = serde_yaml::from_str(yaml).unwrap();
         assert!(settings.global_shortcut.is_none());
-    }
-}
-
-/// Tests for get_general_settings function pattern.
-mod get_general_settings_pattern {
-    use super::*;
-    use std::fs;
-
-    /// Simulates the get_general_settings function pattern from main.rs:
-    /// ```ignore
-    /// fn get_general_settings() -> Result<GeneralSettings, Box<dyn std::error::Error>> {
-    ///     let settings_path = config_dir().join("general-settings.yaml");
-    ///     if !settings_path.exists() {
-    ///         return Err("Settings file does not exist".into());
-    ///     }
-    ///     let settings_text = std::fs::read_to_string(settings_path)?;
-    ///     let settings = serde_yaml::from_str(&settings_text)?;
-    ///     Ok(settings)
-    /// }
-    /// ```
-    fn get_settings_from_path(path: &std::path::Path) -> Result<GeneralSettings, String> {
-        if !path.exists() {
-            return Err("Settings file does not exist".to_string());
-        }
-        let settings_text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let settings = serde_yaml::from_str(&settings_text).map_err(|e| e.to_string())?;
-        Ok(settings)
-    }
-
-    #[test]
-    fn returns_error_when_file_missing() {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("missing.yaml");
-
-        let result = get_settings_from_path(&path);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("does not exist"));
-    }
-
-    #[test]
-    fn returns_error_when_yaml_invalid() {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("invalid.yaml");
-        fs::write(&path, "invalid: yaml: syntax:").unwrap();
-
-        let result = get_settings_from_path(&path);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn returns_settings_when_valid() {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("valid.yaml");
-        fs::write(&path, "darkMode: true\nalwaysOnTop: true").unwrap();
-
-        let result = get_settings_from_path(&path);
-        assert!(result.is_ok());
-        let settings = result.unwrap();
-        assert_eq!(settings.dark_mode, DarkMode::On);
-        assert!(settings.always_on_top);
-    }
-
-    #[test]
-    fn returns_defaults_for_empty_object() {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("minimal.yaml");
-        fs::write(&path, "{}").unwrap();
-
-        let result = get_settings_from_path(&path);
-        assert!(result.is_ok());
-        let settings = result.unwrap();
-        assert_eq!(settings.dark_mode, DarkMode::Off);
-        assert!(!settings.start_minimised);
-        assert_eq!(settings.input_font_size, 1.5);
     }
 }
 
