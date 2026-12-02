@@ -216,31 +216,9 @@ fn saved_placement_restores_same_bar_top_when_tray_height_changes() {
     assert_eq!(restored.y, dragged_position.y);
 }
 
+/// A drag can take the window partly off the monitor. Where it's remembered is clamped onto it.
 #[test]
-fn drag_position_near_center_stays_under_pointer_without_snap_adjustment() {
-    let monitor = MonitorBounds {
-        x: 0,
-        y: 0,
-        width: 1920.0,
-        height: 1080.0,
-    };
-    let window_size = WindowDimensions {
-        width: 800.0,
-        height: 120.0,
-    };
-    let centered = centered_window_position(&monitor, window_size);
-    let near_center = PhysicalPosition {
-        x: centered.x + 10,
-        y: centered.y + 10,
-    };
-
-    let drag_position = drag_position_for_window_move(near_center);
-
-    assert_eq!(drag_position, near_center);
-}
-
-#[test]
-fn drag_position_outside_monitor_is_not_adjusted_during_drag_move() {
+fn a_drag_position_off_the_monitor_is_remembered_clamped_onto_it() {
     let monitor = MonitorBounds {
         x: 0,
         y: 0,
@@ -253,9 +231,10 @@ fn drag_position_outside_monitor_is_not_adjusted_during_drag_move() {
     };
     let outside_monitor = PhysicalPosition { x: -40, y: -20 };
 
-    let drag_position = drag_position_for_window_move(outside_monitor);
-    let persisted_position = clamp_position_to_monitor(&monitor, window_size, drag_position);
+    let remembered = relative_placement_from_position(&monitor, window_size, outside_monitor);
 
-    assert_eq!(drag_position, outside_monitor);
-    assert_eq!(persisted_position, PhysicalPosition { x: 0, y: 0 });
+    assert_eq!(
+        position_from_saved_placement(&monitor, window_size, remembered),
+        PhysicalPosition { x: 0, y: 0 }
+    );
 }

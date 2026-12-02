@@ -278,180 +278,95 @@ pub(crate) fn reposition_to_cursor_monitor<R: Runtime>(app_handle: &AppHandle<R>
     );
 }
 
-pub(crate) fn toggle_main_window<R: Runtime>(app_handle: &AppHandle<R>) {
-    log::debug!("toggling main window");
+/// Logs where the window is and how big, with what's being done
+fn log_frame<R: Runtime>(label: &str, window: &WebviewWindow<R>) {
+    let position = window.outer_position().unwrap_or_default();
+    let size = window.outer_size().unwrap_or_default();
+    log::info!(
+        "{label}: pos=({}, {}), size={}x{}",
+        position.x,
+        position.y,
+        size.width,
+        size.height
+    );
+}
 
-    // Get window for position logging (works on all platforms)
-    let window = app_handle.get_webview_window("main");
+/// Puts the window on the monitor the cursor is on, sized for the tray, and shows it with the
+/// keyboard focus. On macOS the panel becomes the key window without activating the app, so the
+/// app the user was in stays active. Runs on the main thread (shortcut and tray menu handlers).
+fn show_main<R: Runtime>(app_handle: &AppHandle<R>) {
+    let Some(window) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    log_frame("show, before reposition", &window);
+    reposition_to_cursor_monitor(app_handle);
+    // Apply any tray open/close that was deferred while hidden
+    sync_tray_size(app_handle);
+    log_frame("show, after reposition", &window);
 
     #[cfg(target_os = "macos")]
+    match app_handle.get_webview_panel("main") {
+        Ok(panel) => panel.show_and_make_key(),
+        Err(_) => log::error!("Could not get main panel"),
+    }
+    #[cfg(not(target_os = "macos"))]
     {
-        // On macOS, use the panel API to avoid focus stealing
-        if let Ok(panel) = app_handle.get_webview_panel("main") {
-            if panel.is_visible() {
-                if let Some(ref w) = window {
-                    let pos = w
-                        .outer_position()
-                        .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                    let size = w.outer_size().unwrap_or(PhysicalSize {
-                        width: 0,
-                        height: 0,
-                    });
-                    log::info!(
-                        "toggle_main_window HIDE: pos=({}, {}), size={}x{}",
-                        pos.x,
-                        pos.y,
-                        size.width,
-                        size.height
-                    );
-                }
-                panel.hide();
-                let _ = app_handle.emit("main_hide_unhide", "hide");
-            } else {
-                if let Some(ref w) = window {
-                    let pos = w
-                        .outer_position()
-                        .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                    let size = w.outer_size().unwrap_or(PhysicalSize {
-                        width: 0,
-                        height: 0,
-                    });
-                    log::info!(
-                        "toggle_main_window SHOW (before reposition): pos=({}, {}), size={}x{}",
-                        pos.x,
-                        pos.y,
-                        size.width,
-                        size.height
-                    );
-                }
-                // Reposition to cursor's monitor before showing
-                reposition_to_cursor_monitor(app_handle);
-                // Apply any tray open/close that was deferred while hidden
-                sync_tray_size(app_handle);
-                if let Some(ref w) = window {
-                    let pos = w
-                        .outer_position()
-                        .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                    let size = w.outer_size().unwrap_or(PhysicalSize {
-                        width: 0,
-                        height: 0,
-                    });
-                    log::info!(
-                        "toggle_main_window SHOW (after reposition): pos=({}, {}), size={}x{}",
-                        pos.x,
-                        pos.y,
-                        size.width,
-                        size.height
-                    );
-                }
-                // show_and_make_key shows the panel and makes it key window
-                // (receives keyboard input) without activating the app
-                panel.show_and_make_key();
-                if let Some(ref w) = window {
-                    let pos = w
-                        .outer_position()
-                        .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                    log::info!(
-                        "toggle_main_window SHOW (after show_and_make_key): pos=({}, {})",
-                        pos.x,
-                        pos.y
-                    );
-                }
-                let _ = app_handle.emit("main_hide_unhide", "unhide");
-            }
-        } else {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let _ = app_handle.emit("main_hide_unhide", "unhide");
+}
+
+/// Hides the window. Tauri's `hide` goes through the main thread, so this works from any thread.
+fn hide_main_window<R: Runtime>(app_handle: &AppHandle<R>) {
+    let Some(window) = app_handle.get_webview_window("main") else {
+        return;
+    };
+    log_frame("hide", &window);
+    let _ = window.hide();
+    let _ = app_handle.emit("main_hide_unhide", "hide");
+}
+
+/// The global shortcut and the tray menu's Show: shows the window, or hides it. On Windows and
+/// Linux a window that's showing but not focused gets the focus back instead of hiding.
+pub(crate) fn toggle_main_window<R: Runtime>(app_handle: &AppHandle<R>) {
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(panel) = app_handle.get_webview_panel("main") else {
             log::error!("Could not get main panel");
+            return;
+        };
+        if panel.is_visible() {
+            if let Some(window) = app_handle.get_webview_window("main") {
+                log_frame("hide", &window);
+            }
+            // The panel's own hide talks to AppKit directly, which this (main) thread may
+            panel.hide();
+            let _ = app_handle.emit("main_hide_unhide", "hide");
+        } else {
+            show_main(app_handle);
         }
     }
 
     #[cfg(not(target_os = "macos"))]
     {
-        if let Some(window) = window {
-            let visible = window.is_visible().unwrap_or(false);
-            let focused = window.is_focused().unwrap_or(false);
-            if !visible {
-                let pos = window
-                    .outer_position()
-                    .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                let size = window.outer_size().unwrap_or(PhysicalSize {
-                    width: 0,
-                    height: 0,
-                });
-                log::info!(
-                    "toggle_main_window SHOW (before reposition): pos=({}, {}), size={}x{}",
-                    pos.x,
-                    pos.y,
-                    size.width,
-                    size.height
-                );
-                // Reposition to cursor's monitor before showing
-                reposition_to_cursor_monitor(app_handle);
-                // Apply any tray open/close that was deferred while hidden
-                sync_tray_size(app_handle);
-                let pos = window
-                    .outer_position()
-                    .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                log::info!(
-                    "toggle_main_window SHOW (after reposition): pos=({}, {})",
-                    pos.x,
-                    pos.y
-                );
-                let _ = window.show();
-                let _ = window.set_focus();
-                let pos = window
-                    .outer_position()
-                    .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                log::info!(
-                    "toggle_main_window SHOW (after show): pos=({}, {})",
-                    pos.x,
-                    pos.y
-                );
-                let _ = app_handle.emit("main_hide_unhide", "unhide");
-            } else if !focused {
-                log::debug!("Window was not focused, setting focus");
-                let _ = window.set_focus();
-            } else {
-                let pos = window
-                    .outer_position()
-                    .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-                let size = window.outer_size().unwrap_or(PhysicalSize {
-                    width: 0,
-                    height: 0,
-                });
-                log::info!(
-                    "toggle_main_window HIDE: pos=({}, {}), size={}x{}",
-                    pos.x,
-                    pos.y,
-                    size.width,
-                    size.height
-                );
-                let _ = window.hide();
-                let _ = app_handle.emit("main_hide_unhide", "hide");
-            }
+        let Some(window) = app_handle.get_webview_window("main") else {
+            return;
+        };
+        if !window.is_visible().unwrap_or(false) {
+            show_main(app_handle);
+        } else if !window.is_focused().unwrap_or(false) {
+            log::debug!("Window was not focused, setting focus");
+            let _ = window.set_focus();
+        } else {
+            hide_main_window(app_handle);
         }
     }
 }
 
 #[tauri::command]
 pub async fn hide_main<R: Runtime>(app_handle: AppHandle<R>) {
-    if let Some(window) = app_handle.get_webview_window("main") {
-        let pos = window
-            .outer_position()
-            .unwrap_or(PhysicalPosition { x: 0, y: 0 });
-        let size = window.outer_size().unwrap_or(PhysicalSize {
-            width: 0,
-            height: 0,
-        });
-        log::info!(
-            "hide_main: pos=({}, {}), size={}x{}",
-            pos.x,
-            pos.y,
-            size.width,
-            size.height
-        );
-        let _ = window.hide();
-        let _ = app_handle.emit("main_hide_unhide", "hide");
-    }
+    hide_main_window(&app_handle);
 }
 
 pub(crate) fn register_window_event_handlers<R: Runtime>(app_handle: AppHandle<R>) {
@@ -518,22 +433,6 @@ pub async fn hide_main_on_focus_lost<R: Runtime>(app_handle: AppHandle<R>) {
         }
     }
     hide_main(app_handle).await;
-}
-
-#[tauri::command]
-pub async fn close_splashscreen<R: Runtime>(window: WebviewWindow<R>) {
-    // Close splashscreen
-    if let Some(splash) = window.get_webview_window("splashscreen") {
-        let _ = splash.close();
-    }
-
-    // Show main window
-    if let Some(main) = window.get_webview_window("main") {
-        if !main.is_visible().unwrap() {
-            let _ = main.show();
-            let _ = main.set_focus();
-        }
-    }
 }
 
 pub(crate) fn setup_main_window(
@@ -666,30 +565,4 @@ pub(crate) fn setup_main_window(
             let _ = window.set_focus();
         }
     }
-}
-
-pub(crate) fn setup_splash_window(app_handle: AppHandle) {
-    const SCREEN_TO_HEIGHT_RATIO: f64 = 0.6;
-    const WIDTH_TO_HEIGHT_RATIO: f64 = 0.7;
-
-    let window = app_handle.get_webview_window("main").unwrap();
-    let monitor = window
-        .primary_monitor()
-        .unwrap_or_else(|_err| {
-            window
-                .current_monitor()
-                .expect("Couldn't get current monitor")
-        })
-        .expect("Couldn't get monitor");
-
-    let phys_height = (monitor.size().height as f64) * SCREEN_TO_HEIGHT_RATIO;
-    let phys_width = phys_height * WIDTH_TO_HEIGHT_RATIO;
-
-    let _ = window.set_size(Size::Physical(PhysicalSize {
-        width: (phys_width as u32),
-        height: (phys_height as u32),
-    }));
-
-    let _ = window.center();
-    let _ = window.set_focus();
 }

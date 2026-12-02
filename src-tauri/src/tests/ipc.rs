@@ -78,8 +78,5 @@ async fn trim_path_command_works() {
 
 #[tokio::test]
 async fn get_config_dir_command_works() {
-    // get_config_dir doesn't need AppHandle, test it directly
-    let result = get_config_dir().await;
-    assert!(result.is_ok());
-    assert!(result.unwrap().contains("dynio"));
+    assert!(get_config_dir().await.ends_with("dynio"));
 }

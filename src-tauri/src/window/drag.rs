@@ -6,7 +6,7 @@ use super::placement::{
 };
 use super::{monitor_at_cursor, monitor_at_window_center};
 use std::time::Instant;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
+use tauri::{AppHandle, Manager, PhysicalPosition, Runtime, WebviewWindow};
 use tokio::time::Duration;
 
 pub(crate) const DRAG_FALLBACK_FINISH_DELAY_MS: u64 = 10_000;
@@ -19,20 +19,11 @@ pub(crate) struct WindowDragState {
     pub(crate) settle_task_running: bool,
 }
 
-pub(crate) fn drag_position_for_window_move(
-    position: PhysicalPosition<i32>,
-) -> PhysicalPosition<i32> {
-    position
-}
-
 pub(crate) fn remember_window_placement<R: Runtime>(
     window: &WebviewWindow<R>,
     position: PhysicalPosition<i32>,
 ) {
-    let size = window.outer_size().unwrap_or(PhysicalSize {
-        width: 0,
-        height: 0,
-    });
+    let size = window.outer_size().unwrap_or_default();
     let window_size = WindowDimensions {
         width: size.width as f64,
         height: size.height as f64,
@@ -143,7 +134,7 @@ pub(crate) fn handle_window_moved<R: Runtime>(
             return;
         }
 
-        state.last_position = Some(drag_position_for_window_move(position));
+        state.last_position = Some(position);
         state.last_move_at = Some(Instant::now());
     }
     schedule_window_drag_finish(app_handle.clone());

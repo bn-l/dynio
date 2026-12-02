@@ -47,13 +47,10 @@ pub async fn get_config_files() -> Result<ConfigFiles, SerError> {
     })
 }
 
+/// dynio's config folder, for the frontend
 #[tauri::command]
-pub async fn get_config_dir() -> Result<String, SerError> {
-    let path_str = config_dir()
-        .to_str()
-        .expect("Could not convert path to string")
-        .to_string();
-    Ok(path_str)
+pub async fn get_config_dir() -> std::path::PathBuf {
+    config_dir()
 }
 
 /// Writes the example config and default settings into `dir` if they aren't there yet, with the

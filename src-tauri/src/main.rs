@@ -15,9 +15,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 #[cfg(desktop)]
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
-use window::{
-    register_window_event_handlers, setup_main_window, setup_splash_window, toggle_main_window,
-};
+use window::{register_window_event_handlers, setup_main_window, toggle_main_window};
 
 fn main() {
     // Load .env file - try project root first (for dev), then current dir (for release)
@@ -82,7 +80,6 @@ fn main() {
             window::close_tray,
             window::drag::begin_window_drag,
             window::drag::finish_window_drag,
-            window::close_splashscreen,
             config::get_config_files,
             window::hide_main,
             window::hide_main_on_focus_lost,
@@ -172,8 +169,6 @@ fn main() {
                     log::error!("Couldn't register the global shortcut: {error}");
                 }
             }
-
-            setup_splash_window(app.handle().clone());
 
             setup_main_window(
                 app.handle().clone(),

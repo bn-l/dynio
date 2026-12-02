@@ -3,7 +3,6 @@ use crate::activate::*;
 use crate::config::*;
 use crate::error::*;
 use crate::run::*;
-use crate::window::drag::*;
 use crate::window::placement::*;
 use crate::window::*;
 use std::io::Cursor;
