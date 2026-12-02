@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
+import { mathExtensions } from "./math.ts";
 
 // A table row's cells: split at pipes not escaped with a backslash, leaving out the outer pipes
 function cells(row: string): string[] {
@@ -45,7 +46,7 @@ function fixTableSeparators(markdown: string): string {
     }).join("\n");
 }
 
-marked.use({ gfm: true, breaks: true, hooks: { preprocess: fixTableSeparators } });
+marked.use({ gfm: true, breaks: true, hooks: { preprocess: fixTableSeparators }, extensions: mathExtensions });
 
 export function renderMarkdown(text: string): string {
     // // Replace • with * for consistent list handling

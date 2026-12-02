@@ -54,6 +54,18 @@ describe('LlmDisplay.svelte', () => {
         vi.restoreAllMocks();
     });
 
+    // The reply streams in as pieces cut wherever a read ends, so a formula's opening and
+    // closing delimiters can arrive in different pieces
+    it('renders math whose delimiters arrived in different pieces of the stream', () => {
+        stdout.set(['The area is \\(A = ', '\\pi r^2\\) for a circle.\n\\[\n\\frac{a}', '{b}\n\\]\n']);
+
+        const { container } = render(LlmDisplay);
+
+        expect(container.querySelectorAll('.katex')).toHaveLength(2);
+        expect(container.querySelectorAll('.katex-display')).toHaveLength(1);
+        expect(container.textContent).not.toMatch(/\\pi|\\frac/);
+    });
+
     describe('thinkingDisplay="none"', () => {
         it('shows raw markdown output', () => {
             cmdConfig.set({

@@ -55,6 +55,7 @@
 </DisplayWrapper>
 
 <script lang="ts">
+    import "katex/dist/katex.min.css";
     import "./llmDisplay.css";
     import { fade } from "svelte/transition";
     import { currentCmdConfig } from "$lib/stores/cmd-config.ts";

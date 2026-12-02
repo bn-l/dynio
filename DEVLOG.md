@@ -1,5 +1,33 @@
 # Devlog
 
+## 2026-12-03: LaTeX in LLM replies wasn't rendered
+
+**Symptom**: math in GPT replies sometimes showed as raw LaTeX.
+
+**Root cause**: there was no math rendering at all. It only looked intermittent: the `gpt` command sends no system prompt, so GPT writes math either as LaTeX (usually `\(`/`\[`) or in plain Unicode (`A = πr²`), and the Unicode answers looked fine. marked also treats `\(` and `\[` as escaped punctuation, so `\(A = \pi r^2\)` showed as `(A = \pi r^2)`.
+
+**Fix**: KaTeX through a small marked extension (`src/lib/utils/math.ts`).
+- **Delimiters:**
+  - `\(…\)` inline.
+  - `\[…\]` and `$$…$$` display, both within a paragraph and as blocks with the delimiters on their own lines.
+  - `$…$` inline, by Pandoc's rule. The opening `$` is followed by a non-space; the closing `$` follows a non-space and isn't followed by a digit. So prices stay text.
+  - Bare `\begin{equation|align|alignat|gather|CD}` (and the starred forms), as KaTeX's auto-render accepts them.
+- **Block start function:** the block tokenizer has a `start` function, so display math straight after a text line (no blank line, as GPT writes it) isn't swallowed by the paragraph. Lines inside it that look like markdown aren't read as markdown.
+- **Unfinished math** stays text until its closing delimiter arrives. Rendered formulas are cached, since the whole reply re-renders on every streamed update.
+
+**Why not `marked-katex-extension`** (5.1.13):
+- It only knows `$`/`$$`.
+- Its default rules reject `($x$)`, `$x$;` and `$x$-axis`.
+- Its `nonStandard` mode makes `$5 and $10` math.
+- It requires `katex <0.19`.
+
+**Gotcha**: KaTeX's default output includes a hidden MathML copy with `<semantics>` and `<annotation>`, both on DOMPurify 3.3.1's disallowed list. dynio sanitizes all markdown, so `output: "html"` is used. The test "DOMPurify removes nothing from rendered math" fails with the default output: eight elements were removed.
+
+**Tests** (`tests/lib/utils/markdown.test.ts`, "renderMarkdown math"; `LlmDisplay.test.ts`, math split across stream pieces):
+- **Rendering:** each delimiter, display math after a text line and in a list item, the Pandoc `$` cases, bare environments, a typical GPT reply. These failed before the fix.
+- **Guards:** prices, `\$`, code spans and fences, `*`/`_` inside math, unfinished math, invalid TeX.
+- **Not done yet:** no real reply that showed the problem was available as a fixture, and the KaTeX fonts haven't been checked in the real app's WebKit view.
+
 ## 2026-12-03: Esc and switching commands didn't cancel a run that hadn't started yet
 
 **Symptom**: typing and pressing Esc within 30 ms still started the command afterwards, so a conversion or other side effect happened after Esc. Switching commands within 30 ms of typing ran the old text with the *new* command.

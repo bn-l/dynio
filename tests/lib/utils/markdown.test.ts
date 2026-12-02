@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect } from 'vitest';
+import DOMPurify from 'dompurify';
 import { renderMarkdown } from '../../../src/lib/utils/markdown';
 
 describe('renderMarkdown', () => {
@@ -432,5 +433,210 @@ const code = true;
             expect(result).toContain('<code');
             expect(result).toContain('<a');
         });
+    });
+});
+
+// LLM replies write math in several ways: \( \) and \[ \] (GPT's usual), $ and $$, and bare
+// \begin{equation} blocks. Each should come out rendered by KaTeX, and the TeX should never be
+// shown as text.
+describe('renderMarkdown math', () => {
+    function rendered(markdown: string) {
+        const root = document.createElement('div');
+        root.innerHTML = renderMarkdown(markdown);
+        // A display formula is a .katex inside a .katex-display
+        const display = root.querySelectorAll('.katex-display').length;
+        return {
+            inline: root.querySelectorAll('.katex').length - display,
+            display,
+            text: root.textContent ?? '',
+            root,
+        };
+    }
+
+    describe('delimiters', () => {
+        it('renders \\( \\) as inline math', () => {
+            const out = rendered('The area is \\(A = \\pi r^2\\) for a circle.');
+            expect(out.inline).toBe(1);
+            expect(out.text).not.toContain('\\pi');
+            expect(out.text).toContain('for a circle.');
+        });
+
+        it('renders \\[ \\] on their own lines as display math', () => {
+            const out = rendered('Formula:\n\n\\[\n\\frac{a}{b} = c\n\\]\n\nAfter.');
+            expect(out.display).toBe(1);
+            expect(out.text).not.toContain('\\frac');
+            expect(out.text).toContain('After.');
+        });
+
+        it('renders \\[ \\] within a line as display math', () => {
+            expect(rendered('so \\[x = 1\\] holds').display).toBe(1);
+        });
+
+        it('renders $ $ as inline math', () => {
+            const out = rendered('Energy $E = mc^2$ here');
+            expect(out.inline).toBe(1);
+            expect(out.text).not.toContain('$');
+        });
+
+        it('renders $$ $$ as display math, on their own lines or within a line', () => {
+            expect(rendered('$$\n\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}\n$$').display).toBe(1);
+            expect(rendered('where $$x^2$$ is').display).toBe(1);
+        });
+    });
+
+    // GPT usually writes display math straight after a line of text, with no blank line
+    describe('display math straight after a text line', () => {
+        it('renders \\[ \\] and keeps the text around it', () => {
+            const out = rendered('The formula is:\n\\[\n\\frac{a}{b} = c\n\\]\nwhere c is the result.');
+            expect(out.display).toBe(1);
+            expect(out.text).toContain('The formula is:');
+            expect(out.text).toContain('where c is the result.');
+            expect(out.text).not.toContain('\\frac');
+        });
+
+        it('renders $$ $$', () => {
+            expect(rendered('The sum is:\n$$\n\\sum_{i=1}^{n} i\n$$\nDone.').display).toBe(1);
+        });
+
+        it('renders it inside a list item', () => {
+            const out = rendered('- Step one:\n  \\[\n  x = 1\n  \\]\n- Step two');
+            expect(out.display).toBe(1);
+            expect(out.root.querySelectorAll('li')).toHaveLength(2);
+        });
+
+        it('keeps a line inside the formula that looks like markdown (a list marker) as part of it', () => {
+            const out = rendered('We get:\n\\[\n- \\frac{1}{2}\n\\]\nso on.');
+            expect(out.display).toBe(1);
+            expect(out.root.querySelector('li')).toBeNull();
+        });
+    });
+
+    // Pandoc's rule: the opening $ is followed by a non-space, the closing $ follows a non-space
+    // and isn't followed by a digit
+    describe('$ next to punctuation and in prices', () => {
+        it.each(['($x$)', '$x$;', 'the $x$-axis', "$f(x)$'s value"])('renders %s as math', (markdown) => {
+            expect(rendered(markdown).inline).toBe(1);
+        });
+
+        it('leaves prices as text', () => {
+            const out = rendered('It costs $5 and $10 later, or $5.');
+            expect(out.inline + out.display).toBe(0);
+            expect(out.text).toContain('$5 and $10 later, or $5.');
+        });
+
+        it('shows an escaped \\$ as a dollar sign', () => {
+            const out = rendered('A literal \\$ sign and \\$x\\$');
+            expect(out.inline + out.display).toBe(0);
+            expect(out.text).toContain('A literal $ sign and $x$');
+        });
+    });
+
+    describe('code is left alone', () => {
+        it('in inline code', () => {
+            const out = rendered('Use `$HOME`, `\\(x\\)` and `\\begin{equation}`');
+            expect(out.inline + out.display).toBe(0);
+            expect(out.text).toContain('$HOME');
+            expect(out.text).toContain('\\(x\\)');
+        });
+
+        it('in fenced code', () => {
+            const out = rendered('```\necho $x$ \\(y\\)\n\\begin{equation}a\\end{equation}\n```');
+            expect(out.inline + out.display).toBe(0);
+            expect(out.text).toContain('echo $x$ \\(y\\)');
+        });
+    });
+
+    describe('markdown inside math', () => {
+        it('doesn\'t turn * into emphasis', () => {
+            const out = rendered('$a*b$ and $c*d$');
+            expect(out.inline).toBe(2);
+            expect(out.root.querySelector('em')).toBeNull();
+        });
+
+        it('doesn\'t turn _ into emphasis', () => {
+            const out = rendered('$x_1$ and $y_1$, also \\(a_i\\) and \\(b_i\\)');
+            expect(out.inline).toBe(4);
+            expect(out.root.querySelector('em')).toBeNull();
+        });
+    });
+
+    // KaTeX's auto-render treats these environments as display math on their own
+    describe('bare environments', () => {
+        it('renders \\begin{equation} as display math', () => {
+            const out = rendered('\\begin{equation}\na = b + c\n\\end{equation}');
+            expect(out.display).toBe(1);
+            expect(out.text).not.toContain('\\begin');
+        });
+
+        it('renders a starred environment', () => {
+            expect(rendered('\\begin{align*}\na &= b \\\\\nc &= d\n\\end{align*}').display).toBe(1);
+        });
+
+        it('renders one straight after a text line', () => {
+            const out = rendered('So:\n\\begin{gather}\nx = 1\n\\end{gather}\nas wanted.');
+            expect(out.display).toBe(1);
+            expect(out.text).toContain('as wanted.');
+        });
+
+        it('leaves a bare aligned as text, since KaTeX needs math delimiters around it', () => {
+            const out = rendered('\\begin{aligned}\na &= b\n\\end{aligned}');
+            expect(out.inline + out.display).toBe(0);
+        });
+    });
+
+    // While a reply streams in, math arrives in pieces
+    describe('unfinished math', () => {
+        it('leaves an unclosed \\[ as text without throwing', () => {
+            const out = rendered('Formula: \\[ \\frac{a}{');
+            expect(out.inline + out.display).toBe(0);
+        });
+
+        it('leaves an environment without its \\end as text', () => {
+            const out = rendered('\\begin{align}\na &= b');
+            expect(out.inline + out.display).toBe(0);
+        });
+    });
+
+    it('shows invalid TeX as a KaTeX error instead of throwing', () => {
+        const out = rendered('Broken: \\(\\frac{a}\\) here');
+        expect(out.root.querySelector('.katex-error')).not.toBeNull();
+        expect(out.text).toContain('here');
+    });
+
+    it('survives sanitizing: DOMPurify removes nothing from rendered math', () => {
+        renderMarkdown([
+            'Inline \\(\\sqrt{x^2 + 1}\\) and $\\vec{v}$.',
+            '\\[',
+            '\\int_0^1 f(x)\\,dx \\quad \\overbrace{a+b}^{n} \\xrightarrow{f} \\left( \\frac{1}{2} \\right)',
+            '\\]',
+            '\\begin{align}',
+            'a &= b \\\\',
+            'c &= d',
+            '\\end{align}',
+        ].join('\n'));
+        expect(DOMPurify.removed).toEqual([]);
+    });
+
+    it('renders a typical GPT reply', () => {
+        const reply = [
+            'For a circle of radius \\(r\\), the area is \\(A = \\pi r^2\\).',
+            '',
+            'The quadratic formula gives the roots of \\(ax^2 + bx + c = 0\\):',
+            '\\[',
+            'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}',
+            '\\]',
+            '',
+            '1. If \\(b^2 - 4ac > 0\\), there are two real roots.',
+            '2. If it\'s \\(0\\), there is one.',
+            '',
+            '| Case | Roots |',
+            '|---|---|',
+            '| \\(\\Delta > 0\\) | 2 |',
+        ].join('\n');
+        const out = rendered(reply);
+        expect(out.display).toBe(1);
+        expect(out.inline).toBe(6);
+        expect(out.text).not.toMatch(/\\\(|\\\)|\\\[|\\\]|\\frac/);
+        expect(out.root.querySelector('table')).not.toBeNull();
     });
 });
