@@ -1,5 +1,35 @@
 # Devlog
 
+## 2026-12-03: Output lost or changed on its way in
+
+**Symptoms**:
+- **LLM replies lost pieces.**
+  - Two identical pieces in a row lost one. `"\n"`, `"\n"` lost a paragraph break.
+  - A whole 1 KB chunk vanished when a read ended in the middle of a multi-byte character, or held a byte that isn't valid UTF-8.
+- **Line output stopped at the first line that isn't valid UTF-8.** Everything after it was lost, and the command usually died on SIGPIPE.
+- **A command that reads stdin hung under `just dev`**, reading the terminal.
+
+**Root causes**:
+- `dedup()` ran on every stdout update, including LLM mode's raw pieces. It's meant for line output, where duplicate lines next to each other are removed on purpose.
+- `read_and_send_chunks` sent a chunk only if the whole chunk was valid UTF-8.
+- `read_and_send_lines` used tokio's `lines()`, which returns an error for invalid UTF-8, and the loop ended on any error.
+- Commands inherited dynio's stdin.
+
+**Fix**:
+- `dedup()` runs only on line output.
+- **Chunks:** the reader keeps the bytes of an unfinished character for the next read, using `Utf8Error::valid_up_to` and `error_len() == None`. Bytes that can never be UTF-8 become U+FFFD.
+- **Lines:** they're read with `split(b'\n')`, a trailing `\r` is dropped as `lines()` did, and they're decoded with `from_utf8_lossy`.
+- **stdin** is `/dev/null`.
+
+**The 2026-10-16 table bug was probably this.** A separator row streamed as `|---`, `|---`, `|---|` came out as `|---|---|`: two cells under a three-cell header, the exact symptom. The new test "a streamed table separator arrives whole" shows it. `fixTableSeparators` stays, since models do also write wrong separators.
+
+**Tests**:
+- **Failed on the old code:**
+  - `tests/runs.rs`: identical streamed pieces kept; table separator kept; `cat` gets end of input (it hung until the timeout before).
+  - `tests/run_program.rs`: a character cut by the 1024-byte read; a character split across reads (tokio-test's mock reader); invalid bytes as U+FFFD with the text after them kept; reading goes on after a bad line.
+- **Passes, and pins the behaviour you rely on:** line output still has repeated lines removed.
+- **Changed:** `read_chunks_skips_invalid_utf8_gracefully` asserted the bug (no output at all). It's now `read_chunks_shows_invalid_utf8_as_replacement_characters`.
+
 ## 2026-12-03: Runs could leak into each other, and stopping could miss things
 
 **Symptoms** (found in review, none noticed in use):

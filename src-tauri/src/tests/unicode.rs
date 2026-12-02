@@ -76,11 +76,10 @@ mod stdout_unicode {
         let data = "مرحبا بالعالم\nالسلام عليكم\n".as_bytes();
         let cursor = Cursor::new(data.to_vec());
         let reader = BufReader::new(cursor);
-        let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
 
-        read_and_send_lines(lines, tx).await;
+        read_and_send_lines(reader, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -93,11 +92,10 @@ mod stdout_unicode {
         let data = "שלום עולם\nמה שלומך\n".as_bytes();
         let cursor = Cursor::new(data.to_vec());
         let reader = BufReader::new(cursor);
-        let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
 
-        read_and_send_lines(lines, tx).await;
+        read_and_send_lines(reader, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -110,11 +108,10 @@ mod stdout_unicode {
         let data = "안녕하세요\n세계\n".as_bytes();
         let cursor = Cursor::new(data.to_vec());
         let reader = BufReader::new(cursor);
-        let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
 
-        read_and_send_lines(lines, tx).await;
+        read_and_send_lines(reader, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -127,11 +124,10 @@ mod stdout_unicode {
         let data = "สวัสดีโลก\nภาษาไทย\n".as_bytes();
         let cursor = Cursor::new(data.to_vec());
         let reader = BufReader::new(cursor);
-        let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
 
-        read_and_send_lines(lines, tx).await;
+        read_and_send_lines(reader, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 2);
@@ -161,11 +157,10 @@ mod stdout_unicode {
         let data = "a\u{200D}b\u{200C}c\n".as_bytes();
         let cursor = Cursor::new(data.to_vec());
         let reader = BufReader::new(cursor);
-        let lines = reader.lines();
 
         let (tx, rx) = watch::channel(Vec::<String>::new());
 
-        read_and_send_lines(lines, tx).await;
+        read_and_send_lines(reader, tx).await;
 
         let result = rx.borrow().clone();
         assert_eq!(result.len(), 1);

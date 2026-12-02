@@ -79,3 +79,53 @@ async fn a_newer_run_stops_the_one_before_it() {
     );
     assert!(!first.iter().any(|event| matches!(event, RunEvent::Stdout(lines) if lines.iter().any(|line| line == "second"))));
 }
+
+/// LLM mode reads stdout as raw pieces, cut wherever each read ends. Two identical pieces in a
+/// row are normal there ("\n" then "\n" is a paragraph break) and both must be kept.
+#[tokio::test]
+async fn a_streamed_reply_keeps_identical_pieces_that_arrive_in_a_row() {
+    let app = test_app();
+    // The pauses make each printf a separate read
+    let events = start_streaming(
+        &app,
+        "printf 'Para one.'; sleep 0.1; printf '\\n'; sleep 0.1; printf '\\n'; sleep 0.1; printf 'Para two.'",
+    );
+
+    let events = finished(&events).await;
+
+    assert_eq!(last_stdout(&events).concat(), "Para one.\n\nPara two.");
+}
+
+#[tokio::test]
+async fn a_streamed_table_separator_arrives_whole() {
+    let app = test_app();
+    let events = start_streaming(&app, "printf '|---'; sleep 0.1; printf '|---'; sleep 0.1; printf '|---|'");
+
+    let events = finished(&events).await;
+
+    assert_eq!(last_stdout(&events).concat(), "|---|---|---|");
+}
+
+/// Line output (list and single mode) has duplicate lines next to each other removed
+#[tokio::test]
+async fn line_output_still_has_repeated_lines_removed() {
+    let app = test_app();
+    let events = start_script(&app, "printf 'a\\na\\nb\\n'");
+
+    let events = finished(&events).await;
+
+    assert_eq!(last_stdout(&events), ["a", "b"]);
+}
+
+/// A command reading stdin gets end of input straight away instead of dynio's own stdin (the
+/// terminal under `just dev`, where it would hang)
+#[tokio::test]
+async fn a_command_that_reads_stdin_gets_nothing_and_finishes() {
+    let app = test_app();
+    let events = start_script(&app, "cat; echo done");
+
+    let events = finished(&events).await;
+
+    assert_eq!(last_stdout(&events), ["done"]);
+    assert_eq!(events.last(), Some(&RunEvent::Exit(Some(0))));
+}

@@ -157,33 +157,71 @@ struct KillChannel {
     kill_sender: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
-/// Reads stdout/stderr line-by-line. Waits for newline characters before emitting.
-/// Used for list/single display modes where output is naturally line-oriented.
-async fn read_and_send_lines<R>(mut lines: tokio::io::Lines<tokio::io::BufReader<R>>, sender: VecSender)
+/// Reads output line by line. Used for stderr, and for stdout outside LLM mode. A line that
+/// isn't valid UTF-8 (a Latin-1 file name, say) is shown with U+FFFD in place of the bad bytes,
+/// and reading goes on.
+async fn read_and_send_lines<R>(reader: R, sender: VecSender)
 where
-    R: tokio::io::AsyncRead + Unpin,
+    R: tokio::io::AsyncBufRead + Unpin,
 {
-    while let Ok(Some(line)) = lines.next_line().await {
+    let mut lines = reader.split(b'\n');
+    while let Ok(Some(mut line)) = lines.next_segment().await {
+        // Lines may end in CRLF, as tokio's `lines()` allows
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        let line = String::from_utf8_lossy(&line).into_owned();
         sender.send_modify(|vec| vec.push(line));
     }
 }
 
-/// Reads stdout as raw byte chunks, emitting data as soon as it's available.
-/// Used for LLM streaming where tokens arrive without newlines between them.
+/// Reads stdout as raw chunks, sending the text as soon as it arrives. Used for LLM streaming,
+/// where tokens arrive without newlines between them. A read can end in the middle of a
+/// character, so those bytes wait for the next read.
 async fn read_and_send_chunks<R>(mut reader: tokio::io::BufReader<R>, sender: VecSender)
 where
     R: tokio::io::AsyncRead + Unpin,
 {
     let mut buf = [0u8; 1024];
+    let mut pending = Vec::new();
+    while let Ok(n @ 1..) = reader.read(&mut buf).await {
+        pending.extend_from_slice(&buf[..n]);
+        let text = take_complete_text(&mut pending);
+        if !text.is_empty() {
+            sender.send_modify(|vec| vec.push(text));
+        }
+    }
+    if !pending.is_empty() {
+        let rest = String::from_utf8_lossy(&pending).into_owned();
+        sender.send_modify(|vec| vec.push(rest));
+    }
+}
+
+/// Takes the text off the front of `bytes`, leaving behind the start of a character whose
+/// other bytes haven't arrived yet. Bytes that can never be UTF-8 become U+FFFD.
+fn take_complete_text(bytes: &mut Vec<u8>) -> String {
+    let mut text = String::new();
     loop {
-        match reader.read(&mut buf).await {
-            Ok(0) => break, // EOF
-            Ok(n) => {
-                if let Ok(s) = std::str::from_utf8(&buf[..n]) {
-                    sender.send_modify(|vec| vec.push(s.to_string()));
-                }
+        let error = match std::str::from_utf8(bytes) {
+            Ok(valid) => {
+                text.push_str(valid);
+                bytes.clear();
+                return text;
             }
-            Err(_) => break,
+            Err(error) => error,
+        };
+        let valid_up_to = error.valid_up_to();
+        text.push_str(&String::from_utf8_lossy(&bytes[..valid_up_to]));
+        match error.error_len() {
+            // The bytes end partway through a character
+            None => {
+                bytes.drain(..valid_up_to);
+                return text;
+            }
+            Some(invalid) => {
+                text.push(char::REPLACEMENT_CHARACTER);
+                bytes.drain(..valid_up_to + invalid);
+            }
         }
     }
 }
@@ -355,7 +393,11 @@ async fn run(
         command.current_dir(std::path::Path::new(dir));
     }
 
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Not dynio's own stdin: under `just dev` that's the terminal, and a command reading it hangs
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -385,17 +427,19 @@ async fn run(
         ))
     } else {
         tokio::spawn(read_and_send_lines(
-            tokio::io::BufReader::new(stdout_pipe).lines(),
+            tokio::io::BufReader::new(stdout_pipe),
             stdout_sender,
         ))
     };
     let stderr_reader = tokio::spawn(read_and_send_lines(
-        tokio::io::BufReader::new(stderr_pipe).lines(),
+        tokio::io::BufReader::new(stderr_pipe),
         stderr_sender,
     ));
     let mut readers = [stdout_reader, stderr_reader];
     let collectors = [
-        tokio::spawn(collect(stdout_collected, on_event.clone(), RunEvent::Stdout, true)),
+        // Line output has repeated lines removed. Streamed pieces are cut wherever a read ends, and
+        // two identical ones in a row ("\n", "\n") are both part of the reply.
+        tokio::spawn(collect(stdout_collected, on_event.clone(), RunEvent::Stdout, !streaming)),
         tokio::spawn(collect(stderr_collected, on_event.clone(), RunEvent::Stderr, false)),
     ];
 

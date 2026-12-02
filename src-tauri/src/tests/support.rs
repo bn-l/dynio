@@ -48,6 +48,21 @@ pub(super) fn start(
     events
 }
 
+/// Starts `sh -c script` in streaming (LLM) mode, where stdout is read as raw pieces
+pub(super) fn start_streaming(app: &tauri::App<tauri::test::MockRuntime>, script: &str) -> Events {
+    let (channel, events) = capture();
+    run_program(
+        "sh".into(),
+        None,
+        vec!["-c".into(), script.into()],
+        String::new(),
+        Some(true),
+        channel,
+        app.handle().clone(),
+    );
+    events
+}
+
 /// Starts `sh -c script`
 pub(super) fn start_script(app: &tauri::App<tauri::test::MockRuntime>, script: &str) -> Events {
     start(app, "sh", &["-c", script])
