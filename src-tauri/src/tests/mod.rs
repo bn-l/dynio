@@ -30,8 +30,6 @@ mod window;
 
 #[cfg(target_os = "windows")]
 mod windows_commands;
-#[cfg(target_os = "windows")]
-mod windows_platform;
 
 #[cfg(target_os = "macos")]
 mod macos_platform;

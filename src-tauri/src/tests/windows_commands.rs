@@ -171,3 +171,22 @@ async fn stopping_ends_the_program() {
 
     assert!(!marker.exists(), "the program kept running after the stop");
 }
+
+/// A .cmd or .bat program runs inside cmd.exe, so stopping has to end what it started too
+#[tokio::test]
+async fn stopping_ends_what_a_batch_file_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("late.py");
+    write(&script, "import sys, time\ntime.sleep(3)\nopen(sys.argv[1], 'w').write('still ran')\n");
+    let marker = dir.path().join("still-ran.txt");
+    let bat = dir.path().join("late.bat");
+    write(&bat, &format!("@python \"{}\" \"{}\"\r\n", script.display(), marker.display()));
+    let app = test_app();
+    start(&app, bat.to_str().unwrap(), &[]);
+    sleep(Duration::from_millis(1500)).await;
+
+    stop_running(app.handle().clone());
+    sleep(Duration::from_secs(4)).await;
+
+    assert!(!marker.exists(), "the program the batch file started kept running after the stop");
+}

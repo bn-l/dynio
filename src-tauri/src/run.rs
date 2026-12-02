@@ -17,16 +17,6 @@ pub(crate) const POLL_DELAY_MS: u64 = 16;
 pub(crate) const STOP_GRACE: Duration = Duration::from_secs(5);
 pub(crate) type VecSender = tokio::sync::watch::Sender<Vec<String>>;
 
-#[cfg(target_os = "windows")]
-pub(crate) fn build_windows_command(program: &str, arguments: &[String], input: &str) -> String {
-    format!(
-        r#""chcp 65001 >nul && {} {} {}""#,
-        format!("\"{}\"", program),
-        arguments.join(" "),
-        format!("\"{}\"", input)
-    )
-}
-
 /// What a running command sends to the frontend, on the channel it was started with
 #[derive(Clone, Serialize)]
 #[cfg_attr(test, derive(serde::Deserialize, Debug, PartialEq))]
@@ -172,16 +162,34 @@ pub(crate) async fn stop_child(child: &mut tokio::process::Child, group: u32, gr
     }
 }
 
-/// Windows has no process groups, so only the command itself is killed, straight away
+/// Windows has no process groups or SIGTERM. taskkill /T ends the command and every program it
+/// started, straight away.
 #[cfg(target_os = "windows")]
-pub(crate) async fn stop_child(child: &mut tokio::process::Child, _group: u32, _grace: Duration) {
-    let _ = child.kill().await;
+pub(crate) async fn stop_child(child: &mut tokio::process::Child, group: u32, _grace: Duration) {
+    let _ = base_command("taskkill")
+        .args(["/T", "/F", "/PID", &group.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
+    let _ = child.wait().await;
 }
 
 /// A command for `program` with what every command dynio starts needs: the folders of a shell's
 /// PATH (macOS/Linux), no console window (Windows), and no stdin. dynio's own stdin is the
 /// terminal under `just dev`, and a command reading it would hang.
+///
+/// On Windows a bare name is looked up with PATHEXT as cmd does, so `.cmd` and `.bat` programs
+/// (npm's shims, say) are found too. Rust's std only looks for `name.exe`. Given the full path,
+/// std runs a `.bat`/`.cmd` with arguments escaped for cmd, or refuses ones it can't escape.
 pub(crate) fn base_command(program: &str) -> tokio::process::Command {
+    #[cfg(target_os = "windows")]
+    let mut command = tokio::process::Command::new(
+        which::which(program)
+            .map(std::path::PathBuf::into_os_string)
+            .unwrap_or_else(|_| program.into()),
+    );
+    #[cfg(not(target_os = "windows"))]
     let mut command = tokio::process::Command::new(program);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     command.env(
@@ -277,27 +285,14 @@ pub(crate) async fn run(
         return;
     }
 
-    #[cfg(target_os = "windows")]
-    let mut command = base_command("cmd");
-
-    #[cfg(target_os = "windows")]
-    {
-        let cmd = build_windows_command(&program, &arguments, &input);
-        log::debug!("|>{cmd}<|");
-        command.arg("/C");
-        command.raw_arg(&cmd);
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    // The arguments go to the program as they are, the query last. On Windows nothing goes
+    // through cmd, so a query can't run anything.
     let mut command = base_command(&program);
-
+    command.args(arguments);
+    command.arg(input);
+    // Its own process group, so stopping it stops everything it started too (`stop_child`)
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        command.args(arguments);
-        command.arg(input);
-        // Its own process group, so stopping it stops everything it started too (`stop_child`)
-        command.process_group(0);
-    }
+    command.process_group(0);
 
     if let Some(ref dir) = current_dir {
         command.current_dir(std::path::Path::new(dir));

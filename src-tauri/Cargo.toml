@@ -45,6 +45,7 @@ tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", branch = "v2.
 nix = { version = "0.30", features = ["signal"] }
 
 [target."cfg(windows)".dependencies]
+which = "4.4.1"
 winapi = { version = "0.3.9", features = ["winbase"] }
 
 [features]
