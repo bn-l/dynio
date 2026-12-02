@@ -531,7 +531,9 @@ describe('Input.svelte', () => {
             }));
         });
 
-        it('passes current_dir correctly to run_program', async () => {
+        // Tauri looks command arguments up by their camelCase name, so the Rust parameter
+        // `current_dir` only receives a value sent as `currentDir`
+        it('passes currentDir to run_program under the key Tauri reads', async () => {
             cmdConfig.set({
                 'test-cmd': createConfig({
                     currentDir: '/home/user/projects',
@@ -545,7 +547,7 @@ describe('Input.svelte', () => {
             await new Promise((resolve) => setTimeout(resolve, 50));
 
             expect(mockInvoke).toHaveBeenCalledWith('run_program', expect.objectContaining({
-                current_dir: '/home/user/projects',
+                currentDir: '/home/user/projects',
             }));
         });
 

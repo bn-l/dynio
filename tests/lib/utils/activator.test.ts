@@ -300,7 +300,7 @@ describe('activate', () => {
             expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
                 program: '/usr/bin/code',
                 arguments: ['--new-window', 'file.txt'],
-                current_dir: undefined,
+                currentDir: undefined,
             });
         });
 
@@ -314,7 +314,7 @@ describe('activate', () => {
             expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
                 program: '/usr/bin/code',
                 arguments: ['file.txt'],
-                current_dir: '/home/user',
+                currentDir: '/home/user',
             });
         });
 
@@ -330,7 +330,7 @@ describe('activate', () => {
             expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
                 program: 'vim',
                 arguments: ['-O', 'target.txt'],
-                current_dir: undefined,
+                currentDir: undefined,
             });
         });
 
@@ -343,7 +343,7 @@ describe('activate', () => {
             expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
                 program: '/usr/bin/open',
                 arguments: ['file.txt'],
-                current_dir: undefined,
+                currentDir: undefined,
             });
         });
 
@@ -395,7 +395,7 @@ describe('activate', () => {
             expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
                 program: '/usr/bin/code',
                 arguments: ['/path/with spaces/file name.txt'],
-                current_dir: undefined,
+                currentDir: undefined,
             });
         });
 
@@ -410,7 +410,7 @@ describe('activate', () => {
             expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
                 program: '/usr/bin/open',
                 arguments: ['/actual/path/here'],
-                current_dir: undefined,
+                currentDir: undefined,
             });
         });
 
@@ -504,7 +504,7 @@ describe('activate', () => {
             expect(mockInvoke).toHaveBeenCalledWith('spawn_detached', {
                 program: '/usr/bin/open-session',
                 arguments: ['open', '1234'],
-                current_dir: '/tmp',
+                currentDir: '/tmp',
             });
             expect(mockWriteText).not.toHaveBeenCalled();
         });

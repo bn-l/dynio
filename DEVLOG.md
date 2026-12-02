@@ -1,5 +1,17 @@
 # Devlog
 
+## 2026-12-03: `currentDir` was ignored
+
+**Symptom**: none noticed. A command's `currentDir` and an activation command's `commandCurrentDir` had no effect: commands ran in dynio's own folder (`/` when it's opened from Finder).
+
+**Root cause**: Tauri 2 looks up a command's arguments by their camelCase name (the `#[tauri::command]` default, `ArgumentCase::Camel` in tauri-macros). The Rust parameter `current_dir` is therefore read from the key `currentDir`, but `Input.svelte` and `activator.ts` sent `current_dir`. A missing key for an `Option` parameter is just `None`, so nothing complained. The frontend tests mock `invoke` and checked for `current_dir`, so they asserted the bug.
+
+**Fix**: the frontend sends `currentDir`.
+
+**Tests**:
+- `Input.test.ts` and `activator.test.ts` expect `currentDir`. Only the cases with a real folder can catch the wrong key: an `undefined` value compares equal to a missing key.
+- New `src-tauri/src/tests/ipc_contract.rs` sends the frontend's exact JSON through Tauri's own argument handling (`tauri::test::get_ipc_response`) and checks the folder the command ran in. Sending `current_dir` instead makes it fail.
+
 ## 2026-12-01: Hotkeys fired with extra modifiers held
 
 **Symptom**: Cmd+Enter ran the activate action twice in list and single mode (noted under 2026-10-03, "Related, not fixed"). For a `command` action that ran the command twice. It also blocked adding Shift+Enter for a second action, which would have run the first action as well.

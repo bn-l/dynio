@@ -114,7 +114,7 @@
 
         invoke("run_program", {
             program: $currentCmdConfig.command,
-            current_dir: $currentCmdConfig.currentDir,
+            currentDir: $currentCmdConfig.currentDir,
             // The input is added as the last argument.
             arguments: [...($currentCmdConfig.arguments ?? [])],
             input,

@@ -64,7 +64,7 @@ export async function activate(
             await invoke("spawn_detached", {
                 program: action.commandPath,
                 arguments: args,
-                current_dir: action.commandCurrentDir,
+                currentDir: action.commandCurrentDir,
             });
         }
         else {

@@ -9,6 +9,7 @@ mod config;
 mod events;
 mod general_settings_features;
 mod ipc;
+mod ipc_contract;
 mod race_conditions;
 mod run_program;
 mod settings;
