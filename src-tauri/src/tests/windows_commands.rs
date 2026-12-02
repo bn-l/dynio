@@ -190,3 +190,18 @@ async fn stopping_ends_what_a_batch_file_started() {
 
     assert!(!marker.exists(), "the program the batch file started kept running after the stop");
 }
+
+/// The default Windows example lists files with `where`. Its file names must come out intact.
+#[tokio::test]
+async fn where_lists_non_ascii_file_names_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("café 中文.txt"), "");
+    let app = test_app();
+    let events = finished(&start(&app, "where", &["/R", dir.path().to_str().unwrap(), "*.txt"])).await;
+
+    let output = last_stdout(&events);
+    assert!(
+        output.iter().any(|line| line.ends_with("café 中文.txt")),
+        "where printed {output:?}"
+    );
+}
