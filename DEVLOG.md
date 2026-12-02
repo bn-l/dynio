@@ -1,5 +1,42 @@
 # Devlog
 
+## 2026-12-03: Windows: the query went through cmd's parser, and stopping missed the program
+
+**Symptom** (measured on GitHub Actions, `windows-latest`):
+- **Queries changed on the way in.** `say "hi"` arrived as `say hi`, `%PATH%` was expanded, and `C:\dir\` arrived as `C:\dir"`.
+- **A crafted query could run another command.**
+- **`npm` crashed** although it was found: cmd ran the quoted bare name `"npm"`, and the script got the current folder as its own location (`%~dp0`).
+- **Stopping killed only `cmd.exe`**, and the program kept running.
+- **The old test `empty_arguments_handled` failed too.** The Windows tests had never been run.
+
+**Why it was built that way**: commit 74bd2c7 (2024-07-02) ran commands through `cmd /C "chcp 65001 >nul && …"` so that output is UTF-8: "Windows commands are run in the default shell (cmd) and this needs to be told to go into utf8 mode". That works: non-ASCII output from PowerShell and batch `echo` survived. The command line, though, was pasted together by hand.
+
+**Candidate A** (run the program directly, find `.cmd`/`.bat` names with PATHEXT, stop with `taskkill /T`): everything passed except UTF-8 output. PowerShell printed `é 中文` as `� ??`, and `where` printed `café 中文.txt` as `caf� ??.txt`, which breaks the default Windows example. Only `chcp 65001` gives those programs UTF-8.
+
+**Fix (candidate C)**: every command runs through a fixed two-line helper batch file (`dynio-utf8.cmd` in the temp folder: `@chcp 65001 >nul`, then `@%*`).
+- **The program path and arguments are its arguments.** Rust's std launches a batch file with every argument escaped for cmd, or refuses one it can't escape (since Rust 1.77.2, CVE-2024-24576). So queries arrive exactly and can't run anything, and the console is still UTF-8.
+- **The program is found with PATHEXT** (`which` crate) and passed as a full path, so `.cmd` shims get their own folder as `%~dp0`.
+- **A stop runs `taskkill /T /F`** on the run, ending the helper, the program and anything it started.
+
+**Tests** (`src-tauri/src/tests/windows_commands.rs`, CI job `.github/workflows/windows-tests.yml`):
+
+| Test | Old way | A | C |
+|---|---|---|---|
+| Query arrives exactly as typed | ✗ | ✓ | ✓ |
+| A query can't run another command | ✗ | ✓ | ✓ |
+| `npm` found by bare name | ✗ | ✓ | ✓ |
+| Batch file gets the query or refuses it | ✗ | ✓ | ✓ |
+| Non-ASCII output from PowerShell and batch `echo` | ✓ | ✗ | ✓ |
+| `where` lists `café 中文.txt` intact | not run | ✗ | ✓ |
+| Stopping ends the program | ✗ | ✓ | ✓ |
+| Stopping ends what a batch file started | not run | ✓ | ✓ |
+
+The thirteen awkward queries tested include quotes, `&`, `|`, `<>`, `^`, `%PATH%`, `!x!`, a trailing backslash, non-ASCII and an empty query. `build_windows_command` and its tests, which asserted the old quoting, are gone.
+
+**Gotchas**:
+- **Slow runners.** PowerShell can take over 10 s to start on a CI runner, so the tests wait up to 30 s for a run to end instead of sleeping a fixed time.
+- **Built-ins.** cmd built-ins (`dir`, `echo`) still aren't programs. With the helper, `command: cmd` and `arguments: ["/C", "dir"]` would run `dir` through a second cmd, which parses the query as a command line again. Use a `.bat` that quotes `"%~1"` instead.
+
 ## 2026-12-03: A mistake in the settings crashed dynio at launch, or left it with no commands
 
 **Symptoms** (found in review):
